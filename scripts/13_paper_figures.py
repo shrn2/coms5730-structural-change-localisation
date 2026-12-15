@@ -57,35 +57,40 @@ def series_style(model):
 
 # ------------------------------------------------------------------------------------------ Figure 1
 def fig_setup_design():
+    """Top: the beam drawn horizontally, outline to scale (equal aspect, both axes in cm).
+    Bottom: design matrix of measurement days. Axes are placed in inches so the aspect stays exact."""
     from scipy.io import loadmat
     rhoL = loadmat('data/raw/CantileverBeam/Data/BeamData/LiveBeamData.mat')['rhoLs'].ravel().astype(float)
-    width = rhoL / (7850 * 0.003) * 1000.0                      # mm, one value per 1 cm element
-    z = np.arange(len(width) + 1)                               # element edges, cm
+    width = rhoL / (7850 * 0.003) * 100.0                       # cm, one value per 1 cm element
+    z = np.arange(len(width) + 1)                               # element edges, cm from the clamp end
     wz = np.r_[width, width[-1]]
-    fig = plt.figure(figsize=(W, 3.15), layout='constrained')
-    gs = fig.add_gridspec(1, 2, width_ratios=[1.0, 2.25])
-    ax = fig.add_subplot(gs[0])
-    outline = np.c_[np.r_[np.zeros(len(z)), wz[::-1]], np.r_[z, z[::-1]]]   # straight edge + tapered edge
-    ax.add_patch(Polygon(outline, closed=True, fc='#e9eef5', ec=INK, lw=0.8))
-    ax.add_patch(Rectangle((-25, -6), 200, 11, fc='#bdbdbd', ec=INK, lw=0.6, hatch='////'))
-    for s, zz in enumerate([50, 72, 94, 116], 1):
-        ax.plot(0, zz, marker='s', ms=6, color=BLUE, mec='white', mew=0.6, zorder=4, clip_on=False)
-        ax.text(-12, zz, f'A{s} ({zz})', ha='right', va='center')
-    for zz in POS:
-        x = np.interp(zz, z, wz)
-        ax.plot(x, zz, marker='o', ms=6.5, color=ORANGE, mec='white', mew=0.6, zorder=4, clip_on=False)
-        ax.text(x + 12, zz, f'{zz}', ha='left', va='center')
-    ax.plot(40, 21, marker='x', ms=7, mew=1.6, color=INK, zorder=4)
-    ax.text(-12, 21, 'shaker', ha='right', va='center')
-    ax.text(-30, -1, 'clamp', ha='right', va='center')
-    ax.set_xlim(-130, 200); ax.set_ylim(-8, 124)
+    H = 3.3
+    fig = plt.figure(figsize=(W, H))
+    x0, x1, y0, y1 = -7.0, 124.0, -5.4, 17.0                    # beam panel limits, cm
+    s = (W - 0.1) / (x1 - x0)                                   # inches per cm
+    bh = (y1 - y0) * s
+    ax = fig.add_axes([0.05 / W, 1 - (0.03 + bh) / H, (x1 - x0) * s / W, bh / H])
+    ax.set_xlim(x0, x1); ax.set_ylim(y0, y1); ax.set_aspect('equal')
     ax.axis('off')
-    ax.set_title('(a) Beam (not to scale)')
-    # (b) design matrix
+    outline = np.c_[np.r_[z, z[::-1]], np.r_[np.zeros(len(z)), wz[::-1]]]   # straight edge + tapered edge
+    ax.add_patch(Polygon(outline, closed=True, fc='#e9eef5', ec=INK, lw=0.8))
+    ax.add_patch(Rectangle((-6, -1.5), 11, 18, fc='#bdbdbd', ec=INK, lw=0.6, hatch='////'))
+    ax.text(-0.5, -2.0, 'clamp', ha='center', va='top')
+    for k, zz in enumerate([50, 72, 94, 116], 1):
+        ax.plot(zz, 0, marker='s', ms=6, color=BLUE, mec='white', mew=0.6, zorder=4, clip_on=False)
+        ax.text(zz, -2.0, f'A{k} ({zz})', ha='center', va='top')
+    for zz in POS:
+        y = np.interp(zz, z, wz)
+        ax.plot(zz, y, marker='o', ms=6.5, color=ORANGE, mec='white', mew=0.6, zorder=4, clip_on=False)
+        ax.text(zz, y + 1.6, f'{zz}', ha='center', va='bottom')
+    ax.plot(21, 7.5, marker='x', ms=7, mew=1.6, color=INK, zorder=4)
+    ax.text(24, 7.5, 'shaker', ha='left', va='center')
+    # design matrix
     meta = pd.read_csv('data/metadata.csv')
     ch = meta[meta['is_reference'] == 0].copy()
     ch['position_cm'] = ch['position_cm'].astype(float).astype(int)
-    bx = fig.add_subplot(gs[1])
+    left, bottom = 0.62, 0.47
+    bx = fig.add_axes([left / W, bottom / H, (W - left - 0.08) / W, (H - 0.03 - bh - 0.14 - bottom) / H])
     tints = {1: '#c5ddf7', 2: '#fcd0ba', 3: '#b3eadf'}
     for r in ch.itertuples():
         i, j = POS.index(r.position_cm), MASSES.index(float(r.mass_g))
@@ -96,10 +101,9 @@ def fig_setup_design():
     bx.set_yticks(range(5)); bx.set_yticklabels(POS)
     bx.set_xlabel('Added mass (g)'); bx.set_ylabel('Mass position (cm)')
     bx.grid(False)
-    for s in ('left', 'bottom'):
-        bx.spines[s].set_visible(False)
+    for sp in ('left', 'bottom'):
+        bx.spines[sp].set_visible(False)
     bx.tick_params(length=0)
-    bx.set_title('(b) Measurement day of each mass state (D1–D3)')
     save(fig, 'fig_setup_design')
 
 

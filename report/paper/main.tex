@@ -4,6 +4,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
 \usepackage[expansion=false]{microtype}
+
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{graphicx}
@@ -19,227 +20,360 @@
 \setlength{\parskip}{3pt}
 \renewcommand{\arraystretch}{1.12}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
 \newcommand{\figref}[1]{Figure~\ref{#1}}
 \newcommand{\tabref}[1]{Table~\ref{#1}}
 \newcommand{\secref}[1]{Section~\ref{#1}}
 \graphicspath{{figures/}}
 
+% Optimize float placement and spacing
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
+
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+
 \title{\textbf{Machine Learning for Vibration-Based\\Structural Change Detection and Localisation}}
 \author{Yifei Chen, Shreyan Ganguly, Pushp Raj Poudel, Ravi Singh\\[6pt]
-COM S 5730 -- Machine Learning, Final Project Report (Group 1)}
+COM S 5730 - Machine Learning, Final Project Report}
 \date{December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}\normalsize
-\noindent We study whether machine-learning models can detect and localise controlled structural changes on a laboratory
-cantilever beam: magnetic masses of 1--50\,g at five positions, from the open Hannover Cantilever Beam Dataset
-(34 mass states and three reference recordings, measured on three days). Two properties of the data shape the whole
-study: the 30\,s analysis windows of one recording are near-replicates rather than independent samples, and the
-measurement day is confounded with the mass position. All evaluation is therefore grouped by structural state
-(leave-one-state-out and leave-one-mass-out), with nested hyperparameter selection, bootstrap intervals, McNemar
-tests and label-permutation tests stratified by day. We compare the generic signal statistics of our proposal with
-output-only modal features obtained by Frequency Domain Decomposition (FDD) and referenced to a same-day baseline,
-using logistic regression, LDA/QDA, random forests, gradient boosting, one-class detectors, a physics-informed curve
-classifier and the dataset authors' finite-element (FE) model-based method. Modal features localise 85--91\% of the
-states with logistic regression and random forests and 97\% (33 of 34) with the curve classifier, against at most 79\% for the
-generic features. One-class detectors trained only on reference data flag 30 of 34 changed states without a false alarm on
-held-out halves of the reference recordings. Because these negatives come from the same recordings as the baseline,
-we credit detections to the mass conservatively, down to 1--10\,g depending on the position. Nonlinear models never significantly outperform logistic regression. LDA fails on the six raw frequency shifts (62\%, against 85\% for logistic
-regression) because each class lies along a ray rather than in a Gaussian cluster, but reaches the accuracy of
-logistic regression (91\%) once the shifts are normalised to a direction. Treating windows as i.i.d.\ would inflate
-accuracy by 15--34 percentage points, and performance is limited by the number of distinct structural states, not
-by the number of windows.
+\noindent We study detection and localisation of added masses
+on the Hannover Cantilever Beam Dataset (34 mass states and
+three reference recordings). To address within-recording
+dependence and session--label confounding, we use grouped
+cross-validation, nested hyperparameter selection and
+session-aware statistical tests. Modal features extracted
+by Frequency Domain Decomposition (FDD) achieve 85--91\%
+localisation accuracy with logistic regression and random
+forests. A physics-informed curve classifier reaches 97\%
+(33/34), significantly outperforming the best generic-feature
+model but not the strongest FDD-based machine-learning model.
+One-class detectors flag up to 30/34 changed states without
+false alarms on held-out reference halves;
+independent-recording false-alarm rates remain unknown.
+Normalising frequency shifts to unit directions improves
+LDA from 62\% to 91\%, and nonlinear models do not
+significantly outperform logistic regression. Random
+window-level splitting inflates accuracy by 15--34
+percentage points. These findings highlight the importance
+of physical feature representations, appropriate evaluation
+and diverse structural configurations.
 \end{abstract}
 
 % =====================================================================================================
 \section{Introduction}
 \label{sec:intro}
 
-Structural health monitoring (SHM) aims to recognise changes in a structure, such as added mass, loss of stiffness or
-damaged connections, from measurements, before they become critical. \citet{rytter1993thesis} distinguishes four
-levels of identification: detecting that a change occurred, localising it, quantifying it and predicting its
-consequences. Vibration-based methods address the first levels through the modal properties of a structure, i.e.\
-natural frequencies, mode shapes and damping, which change when its mass or stiffness changes
-\citep{doebling1998review,salawu1997frequency}. Mapping multichannel vibration data to the presence and the location
-of a change is nevertheless difficult. The response is noisy and globally coupled, a small change moves a natural
-frequency by only a fraction of a percent, and the environment (temperature, mounting, sensor offsets) changes the
-same quantities from one session to the next \citep{sohn2007eov}.
+Structural health monitoring (SHM) aims to identify changes in a
+structure, such as added mass, loss of stiffness, or damaged
+connections, from measured responses before these changes become
+critical. \citet{rytter1993thesis} distinguishes four levels of
+identification: detection, localisation, quantification, and
+prediction of consequences. Vibration-based methods address these
+objectives through the modal properties of a structure, including
+natural frequencies, mode shapes, and damping ratios, which change
+with its mass and stiffness properties
+\citep{doebling1998review,salawu1997frequency}.
+However, identifying the presence and location of a structural
+change from vibration measurements remains challenging because
+structural responses are globally coupled, small changes may
+produce only minor variations in modal properties, and environmental
+and measurement conditions may introduce similar variations
+\citep{sohn2007eov}.
 
-From a machine-learning perspective, such experiments have an awkward structure. A few dozen physical
-configurations are each recorded for minutes and then cut into many overlapping windows. It is tempting to treat the
-windows as the training samples, but windows of one recording are not independent: they share the structural state,
-the measurement session and, with overlap, even the data. A random train/test split then measures how well a model
-recognises a recording, not how well it generalises to a new structural state. Such leakage is a well-documented
-source of over-optimistic results \citep{kaufman2012leakage,kapoor2023leakage}. For this reason we put as much effort
-into the evaluation design as into the models.
+Natural frequencies are particularly attractive for vibration-based
+structural change identification because they can be measured
+accurately using relatively few sensors. However, each natural
+frequency represents a global property of the structure and may
+not independently provide sufficient information for localisation.
+Consequently, localisation relies on the pattern of frequency
+changes across multiple modes. \citet{cawley1979location} showed
+that the ratio of frequency changes between modes can provide
+information about damage location independently of its severity
+under first-order approximations. Mode-shape-based indicators,
+such as curvature mode shapes \citep{pandey1991curvature}, provide
+additional spatial information but generally require denser sensor
+arrays. Alternatively, finite-element (FE) model updating identifies
+structural changes by adjusting numerical model parameters to
+minimise discrepancies between measured and predicted modal
+properties \citep{friswell1995updating}. Its accuracy, however,
+depends on the accuracy of the underlying numerical model.
 
-This report presents the project outlined in our proposal. We use the 2026 Cantilever Beam Dataset for Structural
-Change Localisation \citep{ragnitz2026dataset}, which was released for model-based localisation, and formulate a
-data-driven study around our research questions:
-\begin{enumerate}[label=\textbf{RQ\arabic*}]
-  \item Can vibration measurements distinguish a reference state from a changed structural state?
-  \item Can the position of the structural change be localised among 40, 60, 80, 100 and 120\,cm?
-  \item How do feature representation, sensor information, training-sample size and model complexity affect
-        generalisation?
-  \item Do nonlinear models materially improve over interpretable linear baselines?
-\end{enumerate}
+When excitation forces are unknown or unmeasured, modal properties
+can be identified directly from structural responses through
+operational modal analysis (OMA) \citep{brincker2015oma}.
+Frequency Domain Decomposition (FDD), introduced by
+\citet{brincker2001fdd}, identifies modal properties through
+singular value decomposition of the cross-spectral density (CSD)
+matrix of measured responses. The CSD matrix can be estimated
+using Welch's averaged periodogram \citep{welch1967psd}, while
+the similarity between identified mode shapes can be evaluated
+using the Modal Assurance Criterion (MAC)
+\citep{allemang1982mac}. \citet{magalhaes2012arch} demonstrated
+the combination of automated OMA and statistical normalisation
+of environmental effects for vibration-based damage detection.
+These approaches provide a physical basis for extracting
+informative features from measured vibration signals.
 
-\noindent Our contributions are the following.
-(i) A leakage-aware evaluation at the level of structural states, with explicit controls for the confounding between
-measurement day and mass position.
-(ii) A comparison of the generic signal features specified in our proposal with modal features from Frequency Domain
-Decomposition \citep{brincker2001fdd}, expressed relative to a same-day reference recording. The comparison spans
-linear, Gaussian generative, tree-ensemble, one-class and physics-based models.
-(iii) Explicit checks of the assumptions behind the models: whether the data are i.i.d., whether class-conditional
-distributions are Gaussian, and whether the frequency shifts follow simple parametric mass curves. We also analyse
-bias and variance with validation and learning curves.
-(iv) A comparison with the finite-element model-based approach of the dataset authors.
+Machine learning provides an alternative to conventional
+model-based structural change identification by learning
+relationships between measured features and structural conditions
+\citep{farrar2012shm,avci2021review}.
+Supervised classification methods can be used when labelled
+structural conditions are available. However, measurements of
+damaged or changed structures are often limited in practical
+SHM applications, making novelty detection an important alternative.
+\citet{worden2007axioms} emphasised that damage identification
+requires comparison between different structural states,
+motivating the use of reference-relative features.
+\citet{worden2000outlier} demonstrated damage detection using
+Mahalanobis-distance outliers, while one-class support vector
+machines \citep{scholkopf2001ocsvm} and isolation forests
+\citep{liu2008iforest} provide alternative approaches for
+identifying deviations from a reference condition.
 
-\secref{sec:related} reviews related work and states what we reuse from others. \secref{sec:background} gives the
-physical and statistical background. \secref{sec:problem} defines the tasks and discusses the dependence structure of
-the data, and \secref{sec:method} describes features, models and the evaluation protocol. \secref{sec:results} reports
-the results, \secref{sec:discussion} discusses them in terms of the research questions and of bias, variance and
-model assumptions, and \secref{sec:limits} and \secref{sec:conclusion} close with limitations and conclusions.
+Environmental and operational variability introduces an additional
+challenge because changes in temperature, mounting conditions,
+and sensor characteristics may produce variations comparable to,
+or greater than, those caused by structural changes.
+This behaviour was demonstrated through long-term monitoring
+of the Z24 bridge \citep{peeters2001z24}.
+Existing normalisation strategies include regression-based
+correction \citep{sohn2007eov} and latent-variable approaches
+such as principal component analysis (PCA)
+\citep{yan2005pca}. Incorporating physical knowledge into
+machine-learning models provides another opportunity to improve
+feature interpretability and reduce the dependence on large
+training datasets \citep{karniadakis2021piml}.
 
-% =====================================================================================================
-\section{Related work}
-\label{sec:related}
+From a machine-learning perspective, vibration-based structural
+monitoring presents an important challenge concerning the
+independence of training and testing samples. Continuous
+vibration recordings are commonly divided into smaller windows
+to extract features and increase the number of training samples.
+However, windows from the same recording are not independent
+because they share the same structural condition, measurement
+environment, and, when overlapping, portions of the recorded
+data. Randomly splitting these windows into training and testing
+sets may therefore allow a model to recognise individual
+recordings rather than generalise to previously unseen
+structural conditions. Such data leakage can lead to
+overoptimistic estimates of model performance
+\citep{kaufman2012leakage,kapoor2023leakage}.
+Grouped cross-validation is therefore necessary to account
+for dependencies among samples \citep{roberts2017cv}, while
+nested cross-validation provides a means of selecting model
+hyperparameters without introducing selection bias
+\citep{varma2006bias,cawley2010overfitting}.
 
-\paragraph{Vibration-based damage identification.}
-\citet{doebling1998review} and \citet{salawu1997frequency} review methods that detect and locate damage from changes
-in modal properties. Natural frequencies can be measured accurately with few sensors, but each frequency is a global
-property of the structure. Localisation from frequencies therefore relies on the \emph{pattern} of shifts across
-several modes: \citet{cawley1979location} showed that the ratio of the frequency changes of two modes depends only on
-the damage location, not on its severity. Our shift-direction features and our curve classifier
-(\secref{sec:models}) build on this principle. Mode-shape-based indicators such as curvature mode shapes
-\citep{pandey1991curvature} need denser sensor arrays than the four accelerometers available here. Finite-element
-(FE) model updating \citep{friswell1995updating} adjusts the parameters of a numerical model until simulated and
-measured modal properties agree, and is the intended use of our dataset.
+Another important consideration is the relationship between
+model complexity and the amount of independent training data.
+The expected prediction error can be decomposed into bias,
+variance, and irreducible noise
+\citep{geman1992biasvariance,hastie2009esl}.
+When only a limited number of independent structural conditions
+are available, flexible models may exhibit high variance and
+poor generalisation. Simpler models, particularly those
+incorporating relevant physical knowledge, may therefore
+provide more reliable predictions. This motivates a systematic
+comparison of linear discriminative models, Gaussian generative
+models, nonlinear ensemble methods, and physics-informed
+classification approaches
+\citep{ng2002generative,breiman2001rf,friedman2001gbm,ke2017lightgbm}.
 
-\paragraph{Operational modal analysis.}
-Under ambient or unmeasured excitation, modal properties must be identified from the responses alone (operational
-modal analysis, OMA; \citealp{brincker2015oma}). Frequency Domain Decomposition \citep{brincker2001fdd} estimates
-the cross-spectral density (CSD) matrix of the responses, for which we use Welch's averaged periodogram
-\citep{welch1967psd}, and decomposes it by singular value decomposition at each frequency. Mode shapes are compared
-with the Modal Assurance Criterion (MAC; \citealp{allemang1982mac}). \citet{magalhaes2012arch} combine automated OMA
-with statistical normalisation of environmental effects to detect damage on an arch bridge; our study follows the
-same identify-then-learn pattern on a much smaller scale.
+The free vibration of a discretised, lightly damped structure
+is governed by the generalised eigenvalue problem
 
-\paragraph{SHM as statistical pattern recognition.}
-\citet{farrar2012shm} frame SHM as a machine-learning problem. One of the ``axioms'' of
-\citet{worden2007axioms} states that damage assessment requires a comparison between two system states, which
-motivates our reference-relative features. Because data from damaged states are rarely available in practice,
-novelty detection is common. \citet{worden2000outlier} detect damage as Mahalanobis-distance outliers from a model of
-the undamaged state. One-class support vector machines \citep{scholkopf2001ocsvm} and isolation forests
-\citep{liu2008iforest} are nonparametric alternatives. \citet{avci2021review} survey machine- and deep-learning
-applications. Most deep-learning studies rely on far more independent configurations than the 34 available here.
-
-\paragraph{Environmental and operational variability.}
-Temperature and other session effects can shift natural frequencies more than damage does, as shown by the
-one-year monitoring of the Z24 bridge \citep{peeters2001z24}. \citet{sohn2007eov} reviews normalisation strategies,
-including regression on measured covariates and latent-variable methods such as PCA \citep{yan2005pca}. Our in-fold
-drift correction (\secref{sec:drift}) is a simple regression-based normalisation in this tradition, not a new method.
-Similarly, our curve classifier is a basic example of building physical knowledge into a low-dimensional statistical
-model, in the spirit of physics-informed machine learning \citep{karniadakis2021piml}.
-
-\paragraph{The dataset and the code we reuse.}
-The dataset \citep{ragnitz2026dataset} contains the raw accelerations, natural frequencies of modes 2--4 identified
-from 30\,s windows (with standard deviations), a MATLAB FE model of the beam (\texttt{MassChanges.m}) and a
-localisation script. The script minimises the FE model's objective, the Euclidean distance between simulated and
-measured relative frequency shifts of modes 2--4, over mass position and mass, using a global pattern search from the
-EngiO framework \citep{berger2021engio}. The structure was first presented by \citet{jonscher2025realtime} in a study
-of real-time model updating of digital twins. \citet{ragnitz2026trust} use it as a laboratory verification case for
-a ``trust of localisation'' metric, which quantifies how far model-based localisation results can be trusted under
-the identified uncertainties of the modal properties.
-\begin{itemize}
-  \item \emph{What we reuse:} the raw data; the published frequencies (only to validate our features and as an
-        additional input); the FE model, which we ported to Python; and the authors' objective function. We use that
-        objective as a model-based baseline, searched exhaustively over the five candidate positions instead of by
-        pattern search.
-  \item \emph{What is ours:} windowing and signal-quality control, the FDD features, the drift correction, the curve
-        classifier, all machine-learning pipelines and every experiment. They are implemented with scikit-learn
-        \citep{pedregosa2011sklearn}, SciPy \citep{virtanen2020scipy}, NumPy \citep{harris2020numpy}, pandas
-        \citep{mckinney2010pandas} and Matplotlib \citep{hunter2007matplotlib}.
-\end{itemize}
-We are not aware of published machine-learning studies on this dataset.
-
-\paragraph{Evaluation with dependent data and model comparison.}
-When samples are grouped (here, windows within recordings), cross-validation must hold out whole groups
-\citep{roberts2017cv}. Hyperparameters must be selected inside the training folds, i.e.\ by nested cross-validation,
-to avoid a selection bias \citep{varma2006bias,cawley2010overfitting}. We compare classifiers on the same test states
-with McNemar's test \citep{mcnemar1947,dietterich1998tests}, assess significance with label-permutation tests
-\citep{ojala2010permutation} and report bootstrap confidence intervals \citep{efron1993bootstrap}. For the models we
-follow \citet{hastie2009esl} for logistic regression, LDA, QDA and the bias--variance decomposition (see also
-\citealp{geman1992biasvariance}), \citet{ng2002generative} on generative versus discriminative classifiers,
-\citet{breiman2001rf} for random forests, and \citet{friedman2001gbm} and \citet{ke2017lightgbm} for (histogram-based)
-gradient boosting. The Mahalanobis detector uses the shrinkage covariance estimator of
-\citet{ledoit2004shrinkage}, which is also one of the LDA options.
-
-% =====================================================================================================
-\section{Background}
-\label{sec:background}
-
-\subsection{Natural frequencies and the effect of an added mass}
-\label{sec:physics}
-The free vibration of a discretised, lightly damped structure is governed by the generalised eigenproblem
-$\mathbf{K}\boldsymbol{\phi}_k=\omega_k^2\mathbf{M}\boldsymbol{\phi}_k$, with stiffness matrix $\mathbf{K}$, mass
-matrix $\mathbf{M}$, natural frequencies $f_k=\omega_k/2\pi$ and mode shapes $\boldsymbol{\phi}_k$. A point mass $m$
-attached at position $x$ adds $m$ to the diagonal entry of $\mathbf{M}$ that belongs to the transverse displacement at
-$x$. For mass-normalised modes ($\boldsymbol{\phi}_k^{\top}\mathbf{M}\boldsymbol{\phi}_k=1$), first-order
-perturbation of the Rayleigh quotient gives
 \begin{equation}
-  \frac{\Delta f_k}{f_k}\;\approx\;-\tfrac12\, m\,\phi_k(x)^2 .
-  \label{eq:perturbation}
+    \mathbf{K}\boldsymbol{\phi}_k
+    =
+    \omega_k^2\mathbf{M}\boldsymbol{\phi}_k,
 \end{equation}
-Equation~\eqref{eq:perturbation} has three consequences that guide the whole study.
+
+\noindent
+where $\mathbf{K}$ and $\mathbf{M}$ are the stiffness and
+mass matrices, respectively, $\boldsymbol{\phi}_k$ is the
+$k$th mode shape, and $f_k=\omega_k/(2\pi)$ is the
+corresponding natural frequency.
+
+A point mass $m$ attached at position $x$ modifies the mass
+matrix without directly changing the stiffness matrix.
+For mass-normalised modes satisfying
+$\boldsymbol{\phi}_k^{\top}\mathbf{M}\boldsymbol{\phi}_k=1$,
+first-order perturbation of the Rayleigh quotient gives
+
+\begin{equation}
+    \frac{\Delta f_k}{f_k}
+    \approx
+    -\frac{1}{2}m\phi_k(x)^2.
+    \label{eq:perturbation}
+\end{equation}
+
+Equation~\eqref{eq:perturbation} provides three important
+physical insights for structural change identification:
+
 \begin{enumerate}[label=(\roman*)]
-  \item An added mass lowers every natural frequency, so frequency shifts are informative about the change.
-  \item To first order the shift is proportional to $m$. For heavy masses the relation bends, which we allow for with
-        a quadratic term.
-  \item The \emph{pattern} of shifts across modes depends only on $\phi_k(x)^2$, i.e.\ on the position. The direction
-        of the shift vector $\Delta\mathbf{f}=(\Delta f_1,\dots,\Delta f_6)$ therefore encodes \emph{where} the mass
-        is and its length encodes \emph{how much} mass there is. This is the frequency-ratio principle of
-        \citet{cawley1979location}. A mass near a node of mode $k$ ($\phi_k(x)\approx 0$) leaves that mode almost
-        unchanged.
+    \item An added mass generally reduces natural frequencies,
+          making frequency shifts informative for structural
+          change detection.
+
+    \item For sufficiently small added masses, the relative
+          frequency shift is approximately proportional to
+          the added mass. Higher-order terms may become
+          important as the mass increases.
+
+    \item The relative pattern of frequency shifts across
+          multiple modes depends on the mass location through
+          $\phi_k(x)^2$. Consequently, the direction of the
+          relative frequency-shift vector contains information
+          about the location, while its magnitude contains
+          information about the severity of the change at a
+          given location.
 \end{enumerate}
-For localisation, consequence (iii) implies that the states of one position should lie along a single curve through
-the origin of the shift space. This matters for which statistical models are appropriate (\secref{sec:res-assumptions}).
 
-\subsection{Frequency Domain Decomposition}
+A mass located near a node of a particular mode produces
+little change in the corresponding natural frequency.
+This physical relationship suggests that structural conditions
+associated with the same mass position should approximately
+follow a common curve originating from the reference condition
+in the frequency-shift space. This observation motivates the
+shift-direction features and the physics-informed curve
+classifier developed in \secref{sec:method}.
+
 \label{sec:fdd-background}
-Let $\mathbf{y}(t)\in\mathbb{R}^4$ be the four accelerations and $\mathbf{G}(f)$ their $4\times4$ CSD matrix. If the
-excitation is broadband (approximately white), the damping light and the modes well separated, then near a natural
-frequency $\mathbf{G}(f)$ is dominated by a rank-one term proportional to $\boldsymbol{\phi}_k\boldsymbol{\phi}_k^{H}$.
-The singular value decomposition $\mathbf{G}(f)=\mathbf{U}(f)\,\mathbf{S}(f)\,\mathbf{U}(f)^{H}$ therefore shows a
-peak of the first singular value $s_1(f)$ at each natural frequency, and the first singular vector at the peak
-estimates the mode shape at the sensors \citep{brincker2001fdd}. Mode shapes are compared with
-\begin{equation}
-  \mathrm{MAC}(\boldsymbol{\phi},\boldsymbol{\psi})=\frac{|\boldsymbol{\phi}^{H}\boldsymbol{\psi}|^2}
-  {(\boldsymbol{\phi}^{H}\boldsymbol{\phi})(\boldsymbol{\psi}^{H}\boldsymbol{\psi})}\in[0,1].
-  \label{eq:mac}
-\end{equation}
-The method also assumes that the response is stationary within an analysis window. These assumptions are revisited in
-\secref{sec:res-assumptions}.
 
-\subsection{Learning setting}
-Localisation is a supervised five-class problem. Detection can be posed as supervised classification (reference
-versus changed), but in monitoring practice only data from the undamaged structure exist before a change occurs. We
-therefore also train one-class (novelty) detectors on reference data only \citep{worden2000outlier}. Standard
-generalisation estimates rest on the assumption that training and test samples are drawn i.i.d.\ from the same
-distribution; cross-validation estimates are only meaningful if the folds respect the actual dependence structure.
-Finally, the expected test error of a model can be decomposed into bias, variance and irreducible noise
-\citep{geman1992biasvariance,hastie2009esl}. With very few independent samples, the variance term is large, and
-models with a correct, restrictive structure (higher bias, lower variance) can outperform flexible ones. Our
-experiments test this repeatedly.
+For a structure with $n$ measured acceleration responses,
+let $\mathbf{y}(t)\in\mathbb{R}^{n}$ represent the response
+vector and $\mathbf{G}(f)$ its $n\times n$ CSD matrix.
+Under approximately broadband excitation, light damping,
+and well-separated modes, the CSD matrix near a natural
+frequency is dominated by a rank-one contribution proportional
+to $\boldsymbol{\phi}_k\boldsymbol{\phi}_k^{H}$.
+
+The singular value decomposition of the CSD matrix is
+
+\begin{equation}
+    \mathbf{G}(f)
+    =
+    \mathbf{U}(f)\mathbf{S}(f)\mathbf{U}^{H}(f).
+\end{equation}
+
+\noindent
+The peaks of the first singular value, $s_1(f)$, identify
+the natural frequencies, while the corresponding singular
+vectors provide estimates of the mode shapes at the
+measurement locations \citep{brincker2001fdd}.
+The similarity between two mode shapes is quantified using
+the MAC:
+
+\begin{equation}
+    \mathrm{MAC}(\boldsymbol{\phi},\boldsymbol{\psi})
+    =
+    \frac{
+        |\boldsymbol{\phi}^{H}\boldsymbol{\psi}|^2
+    }{
+        (\boldsymbol{\phi}^{H}\boldsymbol{\phi})
+        (\boldsymbol{\psi}^{H}\boldsymbol{\psi})
+    }
+    \in [0,1].
+    \label{eq:mac}
+\end{equation}
+
+The reliability of these modal estimates depends on the
+excitation characteristics, modal separation, damping,
+and stationarity of the measured response. These assumptions,
+together with the statistical assumptions of the classification
+models, are examined in \secref{sec:res-assumptions}.
+
+The objective of this study is to investigate the effectiveness
+of machine-learning approaches for vibration-based structural
+change detection and localisation under limited independent
+training data and variable measurement conditions.
+Particular emphasis is placed on the influence of feature
+representation, model complexity, physical knowledge, and
+evaluation strategy on model generalisation.
+
+The study addresses the following research questions:
+
+\begin{enumerate}[label=\textbf{RQ\arabic*}]
+    \item Can vibration measurements distinguish a reference
+          structural state from a changed structural state?
+
+    \item Can the location of a structural change be identified
+          from vibration measurements?
+
+    \item How do feature representation, sensor information,
+          training-sample size, and model complexity affect
+          generalisation?
+
+    \item Do nonlinear machine-learning models provide
+          significant improvements over interpretable
+          linear models?
+\end{enumerate}
+
+The main contributions of this study are as follows:
+
+\begin{enumerate}[label=(\roman*)]
+    \item A leakage-aware evaluation framework based on
+          independent structural states rather than individual
+          vibration windows, with explicit consideration of
+          measurement-session effects and generalisation to
+          unseen structural conditions.
+
+    \item A systematic comparison of generic signal features
+          and physically meaningful modal features obtained
+          through FDD, including reference-relative features
+          for reducing measurement-session variability.
+
+    \item A physics-informed curve classifier that incorporates
+          the relationship between structural mass changes
+          and modal frequency shifts, together with a comparison
+          against conventional machine-learning classifiers
+          and an FE model-based localisation approach.
+
+    \item An investigation of model assumptions, feature
+          dimensionality, sensor information, training-sample
+          size, and model complexity through ablation studies,
+          learning curves, and validation curves.
+
+    \item A statistical assessment of model performance using
+          bootstrap confidence intervals \citep{efron1993bootstrap},
+          paired McNemar tests
+          \citep{mcnemar1947,dietterich1998tests}, and
+          label-permutation tests \citep{ojala2010permutation}.
+\end{enumerate}
+
+The remainder of this report is organised as follows.
+\secref{sec:problem} introduces the experimental dataset,
+defines the structural change detection and localisation
+tasks, and discusses the statistical dependencies within
+the data. \secref{sec:method} presents the signal preprocessing,
+feature extraction, machine-learning models, physics-informed
+classification approach, and evaluation framework.
+\secref{sec:results} presents the experimental results,
+including model comparisons, ablation studies, and statistical
+assessments. \secref{sec:discussion} discusses the findings
+in relation to the research questions, physical interpretations,
+and machine-learning principles.
+Finally, \secref{sec:limits} outlines the limitations of
+the study and directions for future research, while
+\secref{sec:conclusion} summarises the main conclusions.
 
 % =====================================================================================================
+
 \section{Problem statement and data}
 \label{sec:problem}
 
 \subsection{The dataset}
-The structure (\figref{fig:setup}a) is a vertical steel cantilever, 1.2\,m high, whose width tapers from 150\,mm at
+The structure (\figref{fig:setup}, top) is a vertical steel cantilever, 1.2\,m high, whose width tapers from 150\,mm at
 the clamp to about 18\,mm at the free end \citep{ragnitz2026dataset}; the FE model uses a thickness of 3\,mm and
 clamps the lowest 5\,cm. A contactless shaker near the base applies broadband white-noise excitation. Four
 accelerometers (A1--A4) at 50, 72, 94 and 116\,cm above the base record the response at 600\,Hz. Magnetic masses were
@@ -254,7 +388,7 @@ three respects.
   \item Each recording lasts about 5\,min (the day-3 reference 10.6\,min). Seven recordings contain short knocks,
         for example the first 5\,s of 80\,cm/10\,g, which we remove (\secref{sec:preproc}).
 \end{itemize}
-Most importantly, \textbf{the measurement day is confounded with position and mass} (\figref{fig:setup}b).
+Most importantly, \textbf{the measurement day is confounded with position and mass} (\figref{fig:setup}, bottom).
 \begin{itemize}
   \item Day~2 contains only 40 and 60\,cm states (5--50\,g; 11 states).
   \item Day~1 contains 80, 100 and 120\,cm at 10--50\,g, plus 60\,cm/50\,g (10 states).
@@ -265,9 +399,10 @@ Any feature that identifies the session therefore carries information about the 
 \begin{figure}[htbp]
   \centering
   \includegraphics{fig_setup_design}
-  \caption{(a) The cantilever beam, drawn after the dataset's sketch; the horizontal (width) scale is exaggerated.
-  Squares: accelerometers A1--A4 (height in cm); circles: mass positions (cm); $\times$: approximate shaker location.
-  (b) Measurement day (D1--D3) of each of the 34 mass states; a reference recording exists for each day.}
+  \caption{Top: the cantilever beam, drawn horizontally (in the laboratory it stands vertically, clamped at the
+  bottom), with its width profile to scale. Squares: accelerometers A1-A4 (distance from the clamp in cm); circles:
+  mass positions (cm); $\times$: approximate shaker location. Bottom: measurement day (D1-D3) of each of the 34 mass
+  states; a reference recording exists for each day.}
   \label{fig:setup}
 \end{figure}
 
@@ -290,7 +425,7 @@ This question determined most of our design decisions. The answer is no, in four
         The effective sample size is the number of states (34), not the number of windows (749). We quantify the
         resulting optimism in \secref{sec:res-assumptions}.
   \item \textbf{Session effects are confounded with the label.} Each day has its own environmental conditions and
-        sensor offsets, and the day predicts the position (\figref{fig:setup}b). A model can thus score above chance by
+        sensor offsets, and the day predicts the position (\figref{fig:setup}, bottom). A model can thus score above chance by
         recognising the session. Holding out whole days is not possible without also removing entire regions of the
         label space: for example, day~2 contains every 40\,cm state of 5\,g or more. Every test state therefore comes
         from a session that is also represented in training. Our estimates describe generalisation to new structural
@@ -507,8 +642,7 @@ independent states exist.
         fitted inside every outer fold, inner fold and permutation. Every feature set is defined by an explicit list of
         names, so bookkeeping columns (day, window index) can never enter a model.
   \item \textbf{Metrics.} For localisation we report state-level accuracy, macro-F1 and the mean absolute
-        localisation error (MAE) in cm. For detection we report ROC-AUC, balanced accuracy (always answering
-        ``changed'' would already give 34/37 = 92\,\% accuracy), the detection rate per mass and false alarms on the three
+        localisation error (MAE) in cm. For detection we report ROC-AUC, balanced accuracy (always answering changed'' would already give 34/37 = 92\,\% accuracy), the detection rate per mass and false alarms on the three
         held-out reference halves. A \emph{cross-day} negative control compares those halves with another day's
         baseline.
   \item \textbf{Uncertainty and tests.}
@@ -524,6 +658,60 @@ independent states exist.
 With 34 states, one state corresponds to 2.9 accuracy points, and many of the differences below are within the
 confidence intervals.
 
+\subsection{Supplementary supervised experiments}
+\label{sec:supplementary-ml-methods}
+
+We use the same Hannover archive \citep{ragnitz2026dataset} for a separate
+comparison of supervised SVMs, principal component analysis (PCA) and class
+weighting. This pipeline retains 387 non-overlapping 30\,s windows after
+excluding one window with a transient. Each window yields 44 time-domain
+and cross-sensor statistics, 60 Welch spectral features and 18 modal
+features from three resonance bands, for a total of 122 predictors.
+The modal frequencies and shape summaries are absolute. At inference the
+classifier uses only the target recording and assigns the label with the
+most window votes.
+
+All windows from a recording stay together. In the three known-range outer
+folds, each test mass and position is represented in the development data,
+and each recording is tested once. In the eight leave-one-mass-out folds,
+all changed recordings at one mass are held out together. For detection,
+each outer fold also holds out one complete reference recording. The three
+reference recordings account for eight test appearances in the
+leave-one-mass-out protocol. Both protocols use data from the same set of
+measurement days.
+
+The SVM uses both reference and changed labels for binary detection. For
+localisation it learns the five position classes from changed recordings
+using one-vs-one classification. Both tasks use median imputation and
+standardisation. We compare a fixed radial basis function (RBF) kernel
+with $C=1$ and scikit-learn's \texttt{gamma=scale} setting against a grid
+that also admits linear kernels ($C\in\{0.1,1,10\}$) and RBF kernels with
+$C\in\{0.5,2,8\}$ and $\gamma$ set to \texttt{scale}, 0.01 or 0.05.
+Here $C$ controls the penalty for margin violations, and $\gamma$ controls
+how quickly the RBF kernel decays with distance. The fixed setting is also
+eligible in the grid search.
+
+PCA projects the standardised predictors onto directions of greatest
+variance \citep{hastie2009esl}. We compare L2-regularised logistic
+regression ($C=1$) on the full feature set with three PCA settings that
+retain 90\%, 95\% or 99\% of training variance. We also evaluate a
+selection rule that chooses among those thresholds and the full feature
+set. SVM and PCA settings are selected using pooled recording-level
+macro-F1 from two inner folds. Each inner validation block contains
+one reference recording. For leave-one-mass-out, each mass stays in one
+block. Preprocessing, including imputation, scaling and PCA, is fitted
+on the training data for each fit. The selected pipeline is then refitted
+on all outer development recordings before scoring the outer test set.
+
+We hold the features and model settings fixed and vary the training
+weights for binary detection with logistic regression and RBF SVM. The
+recording weight of a window from recording $r$ is proportional to
+$1/n_r$, where $n_r$ is the number of windows in that recording. With
+class balancing, the weight is proportional to $1/(n_r R_c)$, where
+$R_c$ is the number of training recordings in class $c$. This gives
+the two classes equal total weight in the classifier loss.
+Standardisation uses recording weights in both arms. The SVM and PCA
+comparisons above use class-balanced classifier weights throughout.
 % =====================================================================================================
 \section{Results}
 \label{sec:results}
@@ -608,7 +796,7 @@ and~\ref{fig:geometry}). The curve classifier's single error is 80\,cm/1\,g, pre
 \label{sec:res-day}
 \begin{itemize}
   \item \textbf{The generic features carry a strong session fingerprint.} They identify the day of a held-out state
-        perfectly (accuracy 1.00 for the time-domain and all-generic sets; 0.91--0.97 for the spectral set). Their most
+        perfectly (accuracy 1.00 for the time-domain and all-generic sets; 0.91-0.97 for the spectral set). Their most
         important random-forest inputs are the per-sensor signal means, i.e.\ accelerometer offsets, which describe the
         session rather than the structure (Appendix~\ref{app:extra}).
   \item \textbf{The FDD features also predict the day} (0.82--0.88). This is expected from the design: the shifts
@@ -845,6 +1033,107 @@ including all five 1\,g states; with only five such states this should not be ov
 must extrapolate its quadratic curves outside the training range and misplaces one 50\,g state (40 to 80\,cm) and
 80\,cm/1\,g (80 to 40\,cm).
 
+\subsection{Supervised SVM, PCA and class weighting}
+\label{sec:complementary-recordings}
+
+These results use the absolute features and complete-recording splits in
+Section~\ref{sec:supplementary-ml-methods}. Scores pool one vote per test
+recording within an outer fold. The known-range evaluation pools 37
+detection votes and 34 localisation votes. Leave-one-mass-out pools 42
+detection votes, including eight reference appearances, and 34 localisation
+votes. Macro-F1 gives each class equal weight.
+
+\paragraph{Supervised SVM.}
+Inner cross-validation improved localisation under both protocols
+(Table~\ref{tab:supp-svm}). In the known range, all three folds selected
+a linear kernel with $C=0.1$. A low-capacity boundary can reduce estimation
+variance when only a few configurations are available. In known-range
+detection, tuning increased the number of correctly detected changes from 30 to 32
+out of 34, with the same one correct reference out of three. On unseen
+masses, both versions detected all 34 changed states. The tuned version
+correctly classified one of eight reference appearances, compared with
+two for the fixed RBF model. With only one reference in each inner
+validation block, a single recording can change which setting is selected.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Supervised SVM on absolute features. The fixed SVM uses an RBF
+  kernel. \emph{Tuned} denotes the setting chosen by inner cross-validation
+  in each outer fold.}
+  \label{tab:supp-svm}
+  \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{Accuracy} & \multicolumn{2}{c}{Macro-F1} \\
+    \cmidrule(lr){3-4}\cmidrule(l){5-6}
+    Task & Test protocol & Fixed & Tuned & Fixed & Tuned \\
+    \midrule
+    Detection    & Known range & 0.838 & 0.892 & 0.580 & 0.637 \\
+    Detection    & Unseen mass & 0.857 & 0.833 & 0.659 & 0.564 \\
+    Localisation & Known range & 0.529 & 0.676 & 0.533 & 0.695 \\
+    Localisation & Unseen mass & 0.676 & 0.735 & 0.678 & 0.731 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{PCA on unseen masses.}
+A fixed 95\% variance threshold reduced the localisation model from 122
+predictors to about 30 components and increased macro-F1 from 0.773 to
+0.838 (Table~\ref{tab:supp-pca}). The rule that chose the threshold by
+inner cross-validation also reduced dimension and matched the score of
+the full-feature model. No PCA setting improved the detection score.
+Reducing dimension can make a fit less sensitive to correlated
+predictors. Low-variance directions can also carry information about
+position. The 95\% result is descriptive across the tested thresholds.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{PCA with logistic regression under leave-one-mass-out. Macro-F1
+  is computed from pooled outer predictions. The dimension is averaged
+  over the eight outer localisation fits.}
+  \label{tab:supp-pca}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrr@{}}
+    \toprule
+    Input to logistic regression & Detection F1 & Localisation F1 & Mean dimension \\
+    \midrule
+    Full feature set      & 0.659 & 0.773 & 122.0 \\
+    90\% variance         & 0.634 & 0.823 &  21.1 \\
+    95\% variance         & 0.659 & 0.838 &  30.1 \\
+    99\% variance         & 0.659 & 0.773 &  49.5 \\
+    Selected by inner CV  & 0.659 & 0.773 &  68.4 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Class imbalance in detection.}
+An always-changed classifier achieves 91.9\% accuracy (34 of 37 recordings)
+and zero reference recall. With recording weights alone, both logistic
+regression and the fixed RBF SVM also flagged all three held-out references
+as changed. Class balancing recovered one
+reference for each model, at the cost of missing more changed recordings
+(Table~\ref{tab:supp-weights}). Balanced accuracy rose from 0.485 to 0.608
+for logistic regression and from 0.500 to 0.608 for the SVM. Overall
+accuracy fell for both. A single reference changes reference recall by
+33 percentage points here. Additional reference recordings would help
+establish how stable the trade-off is across sessions.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Class weighting on the 37 known-range detection recordings.
+  The two count columns show correct predictions over class totals.
+  Balanced accuracy is the mean of the two class recalls.}
+  \label{tab:supp-weights}
+  \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrrrr@{}}
+    \toprule
+    Model & Weights & Reference & Changed & Accuracy & Bal.\ acc. \\
+    \midrule
+    Logistic regression & Recording only    & 0/3 & 33/34 & 0.892 & 0.485 \\
+    Logistic regression & Class balanced    & 1/3 & 30/34 & 0.838 & 0.608 \\
+    RBF SVM             & Recording only    & 0/3 & 34/34 & 0.919 & 0.500 \\
+    RBF SVM             & Class balanced    & 1/3 & 30/34 & 0.838 & 0.608 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
 \subsection{Checking the assumptions}
 \label{sec:res-assumptions}
 
@@ -993,7 +1282,7 @@ down-weights modes 5 and 6.
                 by the number of windows.
           \item \emph{Model complexity:} low-capacity models generalise best (\secref{sec:bias-variance}).
         \end{itemize}
-  \item \textbf{RQ4 -- Linear vs.\ nonlinear.} Nonlinear models never significantly improve on logistic regression.
+  \item \textbf{RQ4 - Linear vs.\ nonlinear.} Nonlinear models never significantly improve on logistic regression.
         In the right representation the problem is close to linear: at a fixed position the shifts grow almost
         proportionally with mass, and logistic regression on the six shift directions localises all but three states,
         two of them at 1\,g.
@@ -1044,7 +1333,7 @@ suffice. Several assumptions remain unchecked: stationarity within a window, ind
 and equality of the mass curves across days.
 
 \subsection{Data-driven vs.\ model-based localisation}
-The authors' FE method needs no training data and localises 0.88--0.94 of the states. The data-driven curve
+The authors' FE method needs no training data and localises 0.88-0.94 of the states. The data-driven curve
 classifier reaches 0.97 because it learns the actual shift curves, whereas the FE model over-predicts the shifts near
 the tip. With a few calibration states, a natural next step would be to combine the two, using FE simulations as prior
 information or as additional training data and correcting them with measured states.
@@ -1052,41 +1341,25 @@ information or as additional training data and correcting them with measured sta
 % =====================================================================================================
 \section{Limitations}
 \label{sec:limits}
-\begin{itemize}
-  \item \textbf{Few independent units.} With 34 mass states, confidence intervals are $\pm$0.1--0.15 wide, and most
-        differences between the better models are not significant. Many configurations were compared, so
-        ``best-of'' selections (the best sensor subsets, best-vs.-best comparisons) are optimistic.
-  \item \textbf{Exploration on the same data.} Some design choices were informed by exploring the same dataset; for
-        example, the curve classifier was first tried on the published shifts, and LDA/QDA and the assumption checks
-        were added late. All reported numbers are nevertheless leave-one-state-out or leave-one-mass-out, without
-        information from the test state.
-  \item \textbf{Sessions.} Day and position are confounded by design, so generalisation to a new measurement day
-        cannot be tested. The within-day permutation test controls for the day, but subtle session effects cannot be
-        ruled out.
-  \item \textbf{Three reference recordings.} The false-alarm estimates rest on three held-out reference halves, each
-        compared with the other half of the same recording. The detection models use default hyperparameters.
-  \item \textbf{Controlled masses on one beam.} The changes are added magnetic masses on one laboratory beam measured
-        on three days. The results do not automatically transfer to cracks, stiffness loss, other structures, or field
-        conditions with larger temperature and load variations.
-  \item \textbf{Mode quality.} Mode~1 is weakly excited and estimated per recording; modes 5 and 6 are noisier. The FE
-        model was used as published, without recalibration.
-\end{itemize}
+This study has several limitations. Only 34 independent mass states were available, leading to wide confidence intervals (±0.10–0.15) and mostly insignificant differences between the better-performing models. Testing multiple configurations on the same dataset may introduce bias, despite leave-one-state-out or leave-one-mass-out validation. Since measurement day and mass position are confounded, generalization to new measurement days remains untested. False-alarm estimates relied on three reference recordings, and detection models used default hyperparameters. Experiments on a single laboratory beam with added magnetic masses limit generalization to other structures, damage types, and field conditions. Additionally, weak excitation of Mode 1, noise in Modes 5 and 6, and the use of an unrecalibrated FE model may affect the results.
 
-% =====================================================================================================
 \section{Conclusions}
 \label{sec:conclusion}
-Vibration measurements can detect and localise added masses of a few grams on the cantilever beam, provided the
-features describe the beam's modal properties relative to a reference from the same session. One-class detectors on such features separate 30 of 34 changed states from held-out halves of the
-reference recordings. Because only three reference recordings exist, the detections can conservatively be credited to
-the mass down to 1--10\,g, depending on the position. Modal features localise 85--91\,\% of the
-states with logistic regression and random forests, and a physics-informed curve classifier with two parameters per mode and position
-localises 97\,\% and generalises to mass values not seen in training. The generic signal statistics of our proposal
-fail at detection and reach at most 79\,\% localisation accuracy, partly because they encode the measurement session.
-Feature representation and reference normalisation matter far more than model complexity. Nonlinear models never
-significantly outperform logistic regression, and LDA works only once the shifts are represented in a way that makes
-its Gaussian assumption plausible. Finally, the data are not i.i.d.\ at the window level: grouped evaluation is
-essential, and performance is limited by the number of distinct structural states rather than by the amount of
-signal recorded per state.
+
+Physically meaningful modal features improve structural
+change detection and localisation on the Hannover beam.
+Logistic regression and random forests achieve 85-91\%
+localisation accuracy, while the physics-informed curve
+classifier reaches 97\%. One-class detectors identify
+up to 30 of 34 changed states, although the available
+references do not establish independent-recording
+false-alarm rates. The study highlights the importance of feature
+representation, model assumptions and grouped evaluation
+in small-sample learning. Future work should prioritise
+additional structural configurations and independent
+reference recordings across measurement sessions rather
+than simply collecting more windows from existing
+recordings.
 
 \bibliographystyle{plainnat}
 \setlength{\bibsep}{3pt}
