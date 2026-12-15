@@ -1,0 +1,14 @@
+Software validation completed successfully before packaging.
+Tested on a synthetic four-channel vibration dataset:
+- feature extraction
+- leakage-safe structural-state splitting
+- Logistic Regression
+- Random Forest
+- Histogram Gradient Boosting
+- detection and 5-class localisation metrics
+- confusion-matrix generation
+- feature importance
+- feature/sensor/model-complexity ablations
+- sample-size experiment
+- leave-one-mass-out experiment
+Synthetic outputs were removed so they cannot be mistaken for project results.

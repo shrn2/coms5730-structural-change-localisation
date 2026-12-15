@@ -1,0 +1,7 @@
+offset_removed,model,1.0,2.5,5.0,10.0,15.0,20.0,25.0,50.0
+False,isolation_forest,0.2,0.4,1.0,1.0,1.0,1.0,1.0,1.0
+False,mahalanobis,0.2,0.6,1.0,1.0,1.0,1.0,1.0,1.0
+False,one_class_svm,0.2,0.8,1.0,1.0,1.0,1.0,1.0,1.0
+True,isolation_forest,0.2,0.4,0.8,1.0,1.0,1.0,1.0,1.0
+True,mahalanobis,0.2,0.6,0.8,1.0,1.0,1.0,1.0,1.0
+True,one_class_svm,0.2,0.6,0.8,1.0,1.0,1.0,1.0,1.0

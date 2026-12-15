@@ -1,0 +1,36 @@
+features,model,1.0,2.5,5.0,10.0,15.0,20.0,25.0,50.0
+FDD absolute,gradient_boosting,0.0,0.6,1.0,1.0,1.0,1.0,1.0,1.0
+FDD absolute,logistic,0.2,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+FDD absolute,random_forest,0.2,0.8,1.0,1.0,1.0,1.0,1.0,1.0
+FDD relative,gradient_boosting,0.0,0.4,1.0,1.0,0.5,1.0,1.0,0.8
+FDD relative,logistic,0.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+FDD relative,random_forest,0.2,0.8,1.0,1.0,1.0,1.0,1.0,1.0
+FDD relative + drift,gradient_boosting,0.0,0.4,1.0,1.0,1.0,1.0,1.0,0.8
+FDD relative + drift,logistic,0.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+FDD relative + drift,random_forest,0.2,0.8,1.0,1.0,1.0,1.0,1.0,1.0
+FDD shift direction + drift,gradient_boosting,0.2,0.6,0.8,1.0,1.0,1.0,1.0,1.0
+FDD shift direction + drift,logistic,0.6,1.0,0.8,1.0,1.0,1.0,1.0,1.0
+FDD shift direction + drift,random_forest,0.4,0.6,1.0,1.0,1.0,1.0,1.0,1.0
+generic (proposal),gradient_boosting,0.0,0.4,1.0,0.8,1.0,1.0,1.0,0.8
+generic (proposal),logistic,0.0,0.4,1.0,0.8,1.0,1.0,0.8,0.8
+generic (proposal),random_forest,0.0,0.2,0.6,0.8,1.0,1.0,1.0,0.8
+generic + FDD relative + drift,gradient_boosting,0.2,0.4,1.0,1.0,1.0,1.0,1.0,1.0
+generic + FDD relative + drift,logistic,0.0,0.4,0.8,0.8,1.0,1.0,1.0,1.0
+generic + FDD relative + drift,random_forest,0.0,0.4,0.8,1.0,1.0,1.0,1.0,1.0
+measurement day,day-only baseline,0.0,0.0,0.2,0.2,0.5,0.5,0.2,0.2
+published shifts (modes 2-4),FE model (modes 234),0.2,0.6,0.8,1.0,1.0,1.0,1.0,1.0
+published shifts (modes 2-4),FE model (modes 234) + drift,0.6,1.0,0.8,1.0,1.0,0.5,0.8,0.8
+published shifts (modes 2-4),physics curve,0.2,0.6,0.8,1.0,1.0,1.0,1.0,0.6
+published shifts (modes 2-4),physics curve + drift,0.6,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+shifts,FE model (modes 1234),0.8,0.8,1.0,1.0,1.0,1.0,1.0,1.0
+shifts,FE model (modes 1234) + drift,0.4,0.8,0.8,1.0,1.0,1.0,1.0,1.0
+shifts,FE model (modes 234),0.8,0.6,0.8,1.0,1.0,1.0,1.0,1.0
+shifts,FE model (modes 234) + drift,0.8,1.0,1.0,1.0,1.0,0.5,1.0,1.0
+shifts,physics curve,0.8,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+shifts,physics curve + drift,0.8,1.0,1.0,1.0,1.0,1.0,1.0,0.8
+spectral (proposal),gradient_boosting,0.2,0.8,1.0,0.8,1.0,1.0,0.8,1.0
+spectral (proposal),logistic,0.0,0.8,1.0,0.8,1.0,1.0,1.0,0.8
+spectral (proposal),random_forest,0.2,0.2,0.6,0.6,1.0,1.0,1.0,0.6
+time (proposal),gradient_boosting,0.0,0.0,0.4,0.6,1.0,1.0,1.0,0.8
+time (proposal),logistic,0.0,0.2,0.8,0.8,1.0,1.0,0.8,0.8
+time (proposal),random_forest,0.0,0.2,0.2,0.4,1.0,1.0,1.0,0.8

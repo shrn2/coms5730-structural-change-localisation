@@ -1,0 +1,7 @@
+A,B,acc_A,acc_B,a_only_correct,b_only_correct,p_value
+spectral (proposal) | gradient_boosting,generic (proposal) | gradient_boosting,0.7941176470588235,0.7058823529411765,4,1,0.375
+spectral (proposal) | gradient_boosting,FDD absolute | logistic,0.7941176470588235,0.8823529411764706,0,3,0.25
+spectral (proposal) | gradient_boosting,FDD relative | logistic,0.7941176470588235,0.8529411764705882,1,3,0.625
+spectral (proposal) | gradient_boosting,FDD shift direction + drift | logistic,0.7941176470588235,0.9117647058823529,1,5,0.21875
+spectral (proposal) | gradient_boosting,shifts | physics curve,0.7941176470588235,0.9705882352941176,0,6,0.03125
+spectral (proposal) | gradient_boosting,shifts | FE model (modes 234),0.7941176470588235,0.8823529411764706,3,6,0.5078125

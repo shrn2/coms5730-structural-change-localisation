@@ -1,0 +1,17 @@
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Input & Model & Accuracy [95\% CI] & MAE (cm) \\
+\midrule
+FDD shifts, modes 1--6 & curve classifier & \textbf{0.97 [0.91,\,1.00]} & 1.2 \\
+ & \quad + drift correction & 0.94 [0.85,\,1.00] & 2.4 \\
+FDD shifts, modes 2--4 & FE model-based (no training) & 0.88 [0.76,\,0.97] & 5.9 \\
+ & \quad + drift correction & 0.94 [0.85,\,1.00] & 2.4 \\
+FDD shifts, modes 1--4 & FE model-based (no training) & 0.94 [0.85,\,1.00] & 1.8 \\
+ & \quad + drift correction & 0.85 [0.71,\,0.97] & 6.5 \\
+published shifts, modes 2--4 & curve classifier & 0.74 [0.59,\,0.88] & 11.8 \\
+ & \quad + drift correction & 0.94 [0.85,\,1.00] & 2.4 \\
+published shifts, modes 2--4 & FE model-based (no training) & 0.79 [0.65,\,0.91] & 9.4 \\
+ & \quad + drift correction & 0.82 [0.68,\,0.94] & 7.1 \\
+measurement day only & day-only baseline & 0.18 [0.06,\,0.32] & 21.2 \\
+\bottomrule
+\end{tabular}

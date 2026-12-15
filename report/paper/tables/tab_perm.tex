@@ -1,0 +1,11 @@
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{Within-day null} & \multicolumn{2}{c}{Global null} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Model (permutations) & Observed & mean / 95th pct. & $p$ & mean / 95th pct. & $p$ \\
+\midrule
+Generic (proposal), RF (100) & 0.59 & 0.22 / 0.35 & 0.010 & 0.17 / 0.32 & 0.010 \\
+FDD relative + drift, LR (200) & 0.79 & 0.25 / 0.41 & 0.005 & 0.20 / 0.35 & 0.005 \\
+FDD shifts, curve classifier (200) & 0.97 & 0.25 / 0.41 & 0.005 & 0.20 / 0.32 & 0.005 \\
+\bottomrule
+\end{tabular}

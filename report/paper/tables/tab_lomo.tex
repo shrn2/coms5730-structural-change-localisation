@@ -1,0 +1,13 @@
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Features & Model & LOMO [95\% CI] & LOSO & 1\,g & 2.5\,g & 5\,g & 10--50\,g \\
+\midrule
+generic (proposal) & LR & 0.82 [0.68,\,0.94] & 0.68 & 3/5 & 3/5 & 5/5 & 17/19 \\
+generic (proposal) & GB & 0.79 [0.65,\,0.91] & 0.71 & 3/5 & 2/5 & 5/5 & 17/19 \\
+FDD relative & LR & \textbf{1.00 [1.00,\,1.00]} & 0.85 & 5/5 & 5/5 & 5/5 & 19/19 \\
+FDD relative + drift & LR & 0.91 [0.79,\,1.00] & 0.85 & 2/5 & 5/5 & 5/5 & 19/19 \\
+FDD direction + drift & RF & 0.91 [0.82,\,1.00] & 0.85 & 4/5 & 4/5 & 4/5 & 19/19 \\
+FDD shifts & curve classifier & 0.94 [0.85,\,1.00] & 0.97 & 4/5 & 5/5 & 5/5 & 18/19 \\
+FDD shifts & FE model, modes 1--4 & 0.94 [0.85,\,1.00] & 0.94 & 4/5 & 4/5 & 5/5 & 19/19 \\
+\bottomrule
+\end{tabular}

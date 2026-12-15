@@ -1,0 +1,12 @@
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Window-level accuracy} & State-level \\
+\cmidrule(lr){3-5}\cmidrule(l){6-6}
+Features & Model & random 5-fold & grouped 5-fold & LOSO & LOSO \\
+\midrule
+generic (proposal) & LR & 0.84 & 0.62 & 0.63 & 0.65 \\
+generic (proposal) & RF & 0.88 & 0.55 & 0.56 & 0.59 \\
+FDD relative & LR & 0.92 & 0.76 & 0.78 & 0.79 \\
+FDD relative & RF & 0.98 & 0.83 & 0.83 & 0.82 \\
+\bottomrule
+\end{tabular}

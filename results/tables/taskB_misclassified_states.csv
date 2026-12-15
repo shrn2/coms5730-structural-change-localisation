@@ -1,0 +1,22 @@
+features,model,state_id,day,true,pred
+FDD relative + drift,logistic,p100_m1,3,100,60
+FDD relative + drift,logistic,p120_m1,3,120,80
+FDD relative + drift,logistic,p40_m1,3,40,80
+FDD relative + drift,logistic,p60_m1,3,60,100
+FDD relative + drift,logistic,p80_m1,3,80,60
+generic (proposal),logistic,p100_m1,3,100,60
+generic (proposal),logistic,p100_m2.5,3,100,60
+generic (proposal),logistic,p100_m25,1,100,120
+generic (proposal),logistic,p120_m1,3,120,100
+generic (proposal),logistic,p40_m1,3,40,100
+generic (proposal),logistic,p40_m2.5,3,40,100
+generic (proposal),logistic,p60_m1,3,60,100
+generic (proposal),logistic,p60_m2.5,3,60,80
+generic (proposal),logistic,p60_m50,1,60,80
+generic (proposal),logistic,p80_m1,3,80,100
+generic (proposal),logistic,p80_m10,1,80,100
+shifts,FE model (modes 234),p100_m2.5,3,100,120
+shifts,FE model (modes 234),p40_m2.5,3,40,120
+shifts,FE model (modes 234),p60_m5,2,60,120
+shifts,FE model (modes 234),p80_m1,3,80,40
+shifts,physics curve,p80_m1,3,80,40

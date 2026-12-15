@@ -1,0 +1,21 @@
+features,model,windows_per_state,mean,std
+FDD relative + drift,logistic,1,0.6823529411764706,0.04340381102191892
+FDD relative + drift,logistic,2,0.7176470588235294,0.042054138410837646
+FDD relative + drift,logistic,4,0.7382352941176471,0.016695476829339563
+FDD relative + drift,logistic,8,0.7529411764705882,0.024802177726810773
+FDD relative + drift,logistic,all,0.7941176470588235,
+FDD relative + drift,random_forest,1,0.8088235294117647,0.03176833675690129
+FDD relative + drift,random_forest,2,0.8088235294117647,0.028583097523751475
+FDD relative + drift,random_forest,4,0.8147058823529412,0.024213900069075454
+FDD relative + drift,random_forest,8,0.8117647058823529,0.015188169985127151
+FDD relative + drift,random_forest,all,0.8235294117647058,
+generic (proposal),logistic,1,0.48235294117647054,0.05914942403528768
+generic (proposal),logistic,2,0.5647058823529412,0.04762728549604362
+generic (proposal),logistic,4,0.6058823529411764,0.05580489988532433
+generic (proposal),logistic,8,0.6470588235294118,0.03668291555660728
+generic (proposal),logistic,all,0.6470588235294118,
+generic (proposal),random_forest,1,0.4676470588235294,0.06855738720410624
+generic (proposal),random_forest,2,0.5676470588235294,0.03933804440733116
+generic (proposal),random_forest,4,0.5823529411764706,0.02702754657272594
+generic (proposal),random_forest,8,0.5882352941176471,0.027729677693590107
+generic (proposal),random_forest,all,0.5882352941176471,

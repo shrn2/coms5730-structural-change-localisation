@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Data: download the dataset as described in README.md; the scripts rebuild the generated tables
+data/raw/
+data/processed/
+data/interim/
+
+# Run logs (they contain local paths)
+logs/
+
+# LaTeX build files (the report is report/FINAL_REPORT.pdf)
+report/paper/*.aux
+report/paper/*.bbl
+report/paper/*.blg
+report/paper/*.fdb_latexmk
+report/paper/*.fls
+report/paper/*.log
+report/paper/*.out
+report/paper/*.synctex.gz
+report/paper/main.pdf
+
+# Kept out of the repository
+proposal/
+image (16).png

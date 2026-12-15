@@ -1,0 +1,17 @@
+{
+  "sampling_frequency_hz": 600.0,
+  "window_seconds": 30.0,
+  "window_overlap": 0.5,
+  "window_lengths_ablation_s": [10.0, 20.0, 30.0, 60.0],
+  "highpass_hz": 1.0,
+  "transient_k_sigma": 15.0,
+  "spectral_fmin_hz": 0.5,
+  "spectral_fmax_hz": 150.0,
+  "fdd_nperseg": 4096,
+  "fdd_state_nperseg": 16384,
+  "random_state": 5730,
+  "positions_cm": [40, 60, 80, 100, 120],
+  "masses_g": [1, 2.5, 5, 10, 15, 20, 25, 50],
+  "masses_note": "15 g and 20 g were only measured at 40 cm and 60 cm",
+  "sensor_positions_cm": [50, 72, 94, 116]
+}

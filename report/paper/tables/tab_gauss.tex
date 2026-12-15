@@ -1,0 +1,18 @@
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{LDA (shared covariance)} & \multicolumn{2}{c}{QDA (class covariances)} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Feature set & LR & accuracy & discordant, $p$ & accuracy & discordant, $p$ \\
+\midrule
+time + cross-sensor (proposal) & 0.62 & 0.44 & 8/2, 0.11 & 0.47 & 7/2, 0.18 \\
+spectral (proposal) & 0.76 & 0.68 & 4/1, 0.38 & 0.56 & 7/0, 0.02 \\
+generic (proposal) & 0.68 & 0.62 & 3/1, 0.62 & 0.47 & 8/1, 0.04 \\
+\addlinespace
+FDD absolute & 0.88 & 0.68 & 7/0, 0.02 & 0.82 & 2/0, 0.50 \\
+FDD relative & 0.85 & 0.68 & 6/0, 0.03 & 0.79 & 2/0, 0.50 \\
+FDD relative + drift & 0.85 & 0.68 & 6/0, 0.03 & 0.82 & 2/1, 1.00 \\
+FDD shifts (6 raw $\Delta f$) & 0.85 & 0.62 & 8/0, 0.01 & 0.82 & 2/1, 1.00 \\
+FDD shifts (6 raw $\Delta f$) + drift & 0.88 & 0.68 & 7/0, 0.02 & 0.79 & 3/0, 0.25 \\
+FDD direction + drift & 0.91 & 0.91 & 2/2, 1.00 & 0.85 & 3/1, 0.62 \\
+\bottomrule
+\end{tabular}

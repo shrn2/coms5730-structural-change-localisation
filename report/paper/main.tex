@@ -1,0 +1,1168 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[expansion=false]{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[font=small,labelfont=bf,skip=5pt]{caption}
+\usepackage[round,authoryear]{natbib}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\figref}[1]{Figure~\ref{#1}}
+\newcommand{\tabref}[1]{Table~\ref{#1}}
+\newcommand{\secref}[1]{Section~\ref{#1}}
+\graphicspath{{figures/}}
+
+\title{\textbf{Machine Learning for Vibration-Based\\Structural Change Detection and Localisation}}
+\author{Yifei Chen, Shreyan Ganguly, Pushp Raj Poudel, Ravi Singh\\[6pt]
+COM S 5730 -- Machine Learning, Final Project Report (Group 1)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}\normalsize
+\noindent We study whether machine-learning models can detect and localise controlled structural changes on a laboratory
+cantilever beam: magnetic masses of 1--50\,g at five positions, from the open Hannover Cantilever Beam Dataset
+(34 mass states and three reference recordings, measured on three days). Two properties of the data shape the whole
+study: the 30\,s analysis windows of one recording are near-replicates rather than independent samples, and the
+measurement day is confounded with the mass position. All evaluation is therefore grouped by structural state
+(leave-one-state-out and leave-one-mass-out), with nested hyperparameter selection, bootstrap intervals, McNemar
+tests and label-permutation tests stratified by day. We compare the generic signal statistics of our proposal with
+output-only modal features obtained by Frequency Domain Decomposition (FDD) and referenced to a same-day baseline,
+using logistic regression, LDA/QDA, random forests, gradient boosting, one-class detectors, a physics-informed curve
+classifier and the dataset authors' finite-element (FE) model-based method. Modal features localise 85--91\% of the
+states with logistic regression and random forests and 97\% (33 of 34) with the curve classifier, against at most 79\% for the
+generic features. One-class detectors trained only on reference data flag 30 of 34 changed states without a false alarm on
+held-out halves of the reference recordings. Because these negatives come from the same recordings as the baseline,
+we credit detections to the mass conservatively, down to 1--10\,g depending on the position. Nonlinear models never significantly outperform logistic regression. LDA fails on the six raw frequency shifts (62\%, against 85\% for logistic
+regression) because each class lies along a ray rather than in a Gaussian cluster, but reaches the accuracy of
+logistic regression (91\%) once the shifts are normalised to a direction. Treating windows as i.i.d.\ would inflate
+accuracy by 15--34 percentage points, and performance is limited by the number of distinct structural states, not
+by the number of windows.
+\end{abstract}
+
+% =====================================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Structural health monitoring (SHM) aims to recognise changes in a structure, such as added mass, loss of stiffness or
+damaged connections, from measurements, before they become critical. \citet{rytter1993thesis} distinguishes four
+levels of identification: detecting that a change occurred, localising it, quantifying it and predicting its
+consequences. Vibration-based methods address the first levels through the modal properties of a structure, i.e.\
+natural frequencies, mode shapes and damping, which change when its mass or stiffness changes
+\citep{doebling1998review,salawu1997frequency}. Mapping multichannel vibration data to the presence and the location
+of a change is nevertheless difficult. The response is noisy and globally coupled, a small change moves a natural
+frequency by only a fraction of a percent, and the environment (temperature, mounting, sensor offsets) changes the
+same quantities from one session to the next \citep{sohn2007eov}.
+
+From a machine-learning perspective, such experiments have an awkward structure. A few dozen physical
+configurations are each recorded for minutes and then cut into many overlapping windows. It is tempting to treat the
+windows as the training samples, but windows of one recording are not independent: they share the structural state,
+the measurement session and, with overlap, even the data. A random train/test split then measures how well a model
+recognises a recording, not how well it generalises to a new structural state. Such leakage is a well-documented
+source of over-optimistic results \citep{kaufman2012leakage,kapoor2023leakage}. For this reason we put as much effort
+into the evaluation design as into the models.
+
+This report presents the project outlined in our proposal. We use the 2026 Cantilever Beam Dataset for Structural
+Change Localisation \citep{ragnitz2026dataset}, which was released for model-based localisation, and formulate a
+data-driven study around our research questions:
+\begin{enumerate}[label=\textbf{RQ\arabic*}]
+  \item Can vibration measurements distinguish a reference state from a changed structural state?
+  \item Can the position of the structural change be localised among 40, 60, 80, 100 and 120\,cm?
+  \item How do feature representation, sensor information, training-sample size and model complexity affect
+        generalisation?
+  \item Do nonlinear models materially improve over interpretable linear baselines?
+\end{enumerate}
+
+\noindent Our contributions are the following.
+(i) A leakage-aware evaluation at the level of structural states, with explicit controls for the confounding between
+measurement day and mass position.
+(ii) A comparison of the generic signal features specified in our proposal with modal features from Frequency Domain
+Decomposition \citep{brincker2001fdd}, expressed relative to a same-day reference recording. The comparison spans
+linear, Gaussian generative, tree-ensemble, one-class and physics-based models.
+(iii) Explicit checks of the assumptions behind the models: whether the data are i.i.d., whether class-conditional
+distributions are Gaussian, and whether the frequency shifts follow simple parametric mass curves. We also analyse
+bias and variance with validation and learning curves.
+(iv) A comparison with the finite-element model-based approach of the dataset authors.
+
+\secref{sec:related} reviews related work and states what we reuse from others. \secref{sec:background} gives the
+physical and statistical background. \secref{sec:problem} defines the tasks and discusses the dependence structure of
+the data, and \secref{sec:method} describes features, models and the evaluation protocol. \secref{sec:results} reports
+the results, \secref{sec:discussion} discusses them in terms of the research questions and of bias, variance and
+model assumptions, and \secref{sec:limits} and \secref{sec:conclusion} close with limitations and conclusions.
+
+% =====================================================================================================
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Vibration-based damage identification.}
+\citet{doebling1998review} and \citet{salawu1997frequency} review methods that detect and locate damage from changes
+in modal properties. Natural frequencies can be measured accurately with few sensors, but each frequency is a global
+property of the structure. Localisation from frequencies therefore relies on the \emph{pattern} of shifts across
+several modes: \citet{cawley1979location} showed that the ratio of the frequency changes of two modes depends only on
+the damage location, not on its severity. Our shift-direction features and our curve classifier
+(\secref{sec:models}) build on this principle. Mode-shape-based indicators such as curvature mode shapes
+\citep{pandey1991curvature} need denser sensor arrays than the four accelerometers available here. Finite-element
+(FE) model updating \citep{friswell1995updating} adjusts the parameters of a numerical model until simulated and
+measured modal properties agree, and is the intended use of our dataset.
+
+\paragraph{Operational modal analysis.}
+Under ambient or unmeasured excitation, modal properties must be identified from the responses alone (operational
+modal analysis, OMA; \citealp{brincker2015oma}). Frequency Domain Decomposition \citep{brincker2001fdd} estimates
+the cross-spectral density (CSD) matrix of the responses, for which we use Welch's averaged periodogram
+\citep{welch1967psd}, and decomposes it by singular value decomposition at each frequency. Mode shapes are compared
+with the Modal Assurance Criterion (MAC; \citealp{allemang1982mac}). \citet{magalhaes2012arch} combine automated OMA
+with statistical normalisation of environmental effects to detect damage on an arch bridge; our study follows the
+same identify-then-learn pattern on a much smaller scale.
+
+\paragraph{SHM as statistical pattern recognition.}
+\citet{farrar2012shm} frame SHM as a machine-learning problem. One of the ``axioms'' of
+\citet{worden2007axioms} states that damage assessment requires a comparison between two system states, which
+motivates our reference-relative features. Because data from damaged states are rarely available in practice,
+novelty detection is common. \citet{worden2000outlier} detect damage as Mahalanobis-distance outliers from a model of
+the undamaged state. One-class support vector machines \citep{scholkopf2001ocsvm} and isolation forests
+\citep{liu2008iforest} are nonparametric alternatives. \citet{avci2021review} survey machine- and deep-learning
+applications. Most deep-learning studies rely on far more independent configurations than the 34 available here.
+
+\paragraph{Environmental and operational variability.}
+Temperature and other session effects can shift natural frequencies more than damage does, as shown by the
+one-year monitoring of the Z24 bridge \citep{peeters2001z24}. \citet{sohn2007eov} reviews normalisation strategies,
+including regression on measured covariates and latent-variable methods such as PCA \citep{yan2005pca}. Our in-fold
+drift correction (\secref{sec:drift}) is a simple regression-based normalisation in this tradition, not a new method.
+Similarly, our curve classifier is a basic example of building physical knowledge into a low-dimensional statistical
+model, in the spirit of physics-informed machine learning \citep{karniadakis2021piml}.
+
+\paragraph{The dataset and the code we reuse.}
+The dataset \citep{ragnitz2026dataset} contains the raw accelerations, natural frequencies of modes 2--4 identified
+from 30\,s windows (with standard deviations), a MATLAB FE model of the beam (\texttt{MassChanges.m}) and a
+localisation script. The script minimises the FE model's objective, the Euclidean distance between simulated and
+measured relative frequency shifts of modes 2--4, over mass position and mass, using a global pattern search from the
+EngiO framework \citep{berger2021engio}. The structure was first presented by \citet{jonscher2025realtime} in a study
+of real-time model updating of digital twins. \citet{ragnitz2026trust} use it as a laboratory verification case for
+a ``trust of localisation'' metric, which quantifies how far model-based localisation results can be trusted under
+the identified uncertainties of the modal properties.
+\begin{itemize}
+  \item \emph{What we reuse:} the raw data; the published frequencies (only to validate our features and as an
+        additional input); the FE model, which we ported to Python; and the authors' objective function. We use that
+        objective as a model-based baseline, searched exhaustively over the five candidate positions instead of by
+        pattern search.
+  \item \emph{What is ours:} windowing and signal-quality control, the FDD features, the drift correction, the curve
+        classifier, all machine-learning pipelines and every experiment. They are implemented with scikit-learn
+        \citep{pedregosa2011sklearn}, SciPy \citep{virtanen2020scipy}, NumPy \citep{harris2020numpy}, pandas
+        \citep{mckinney2010pandas} and Matplotlib \citep{hunter2007matplotlib}.
+\end{itemize}
+We are not aware of published machine-learning studies on this dataset.
+
+\paragraph{Evaluation with dependent data and model comparison.}
+When samples are grouped (here, windows within recordings), cross-validation must hold out whole groups
+\citep{roberts2017cv}. Hyperparameters must be selected inside the training folds, i.e.\ by nested cross-validation,
+to avoid a selection bias \citep{varma2006bias,cawley2010overfitting}. We compare classifiers on the same test states
+with McNemar's test \citep{mcnemar1947,dietterich1998tests}, assess significance with label-permutation tests
+\citep{ojala2010permutation} and report bootstrap confidence intervals \citep{efron1993bootstrap}. For the models we
+follow \citet{hastie2009esl} for logistic regression, LDA, QDA and the bias--variance decomposition (see also
+\citealp{geman1992biasvariance}), \citet{ng2002generative} on generative versus discriminative classifiers,
+\citet{breiman2001rf} for random forests, and \citet{friedman2001gbm} and \citet{ke2017lightgbm} for (histogram-based)
+gradient boosting. The Mahalanobis detector uses the shrinkage covariance estimator of
+\citet{ledoit2004shrinkage}, which is also one of the LDA options.
+
+% =====================================================================================================
+\section{Background}
+\label{sec:background}
+
+\subsection{Natural frequencies and the effect of an added mass}
+\label{sec:physics}
+The free vibration of a discretised, lightly damped structure is governed by the generalised eigenproblem
+$\mathbf{K}\boldsymbol{\phi}_k=\omega_k^2\mathbf{M}\boldsymbol{\phi}_k$, with stiffness matrix $\mathbf{K}$, mass
+matrix $\mathbf{M}$, natural frequencies $f_k=\omega_k/2\pi$ and mode shapes $\boldsymbol{\phi}_k$. A point mass $m$
+attached at position $x$ adds $m$ to the diagonal entry of $\mathbf{M}$ that belongs to the transverse displacement at
+$x$. For mass-normalised modes ($\boldsymbol{\phi}_k^{\top}\mathbf{M}\boldsymbol{\phi}_k=1$), first-order
+perturbation of the Rayleigh quotient gives
+\begin{equation}
+  \frac{\Delta f_k}{f_k}\;\approx\;-\tfrac12\, m\,\phi_k(x)^2 .
+  \label{eq:perturbation}
+\end{equation}
+Equation~\eqref{eq:perturbation} has three consequences that guide the whole study.
+\begin{enumerate}[label=(\roman*)]
+  \item An added mass lowers every natural frequency, so frequency shifts are informative about the change.
+  \item To first order the shift is proportional to $m$. For heavy masses the relation bends, which we allow for with
+        a quadratic term.
+  \item The \emph{pattern} of shifts across modes depends only on $\phi_k(x)^2$, i.e.\ on the position. The direction
+        of the shift vector $\Delta\mathbf{f}=(\Delta f_1,\dots,\Delta f_6)$ therefore encodes \emph{where} the mass
+        is and its length encodes \emph{how much} mass there is. This is the frequency-ratio principle of
+        \citet{cawley1979location}. A mass near a node of mode $k$ ($\phi_k(x)\approx 0$) leaves that mode almost
+        unchanged.
+\end{enumerate}
+For localisation, consequence (iii) implies that the states of one position should lie along a single curve through
+the origin of the shift space. This matters for which statistical models are appropriate (\secref{sec:res-assumptions}).
+
+\subsection{Frequency Domain Decomposition}
+\label{sec:fdd-background}
+Let $\mathbf{y}(t)\in\mathbb{R}^4$ be the four accelerations and $\mathbf{G}(f)$ their $4\times4$ CSD matrix. If the
+excitation is broadband (approximately white), the damping light and the modes well separated, then near a natural
+frequency $\mathbf{G}(f)$ is dominated by a rank-one term proportional to $\boldsymbol{\phi}_k\boldsymbol{\phi}_k^{H}$.
+The singular value decomposition $\mathbf{G}(f)=\mathbf{U}(f)\,\mathbf{S}(f)\,\mathbf{U}(f)^{H}$ therefore shows a
+peak of the first singular value $s_1(f)$ at each natural frequency, and the first singular vector at the peak
+estimates the mode shape at the sensors \citep{brincker2001fdd}. Mode shapes are compared with
+\begin{equation}
+  \mathrm{MAC}(\boldsymbol{\phi},\boldsymbol{\psi})=\frac{|\boldsymbol{\phi}^{H}\boldsymbol{\psi}|^2}
+  {(\boldsymbol{\phi}^{H}\boldsymbol{\phi})(\boldsymbol{\psi}^{H}\boldsymbol{\psi})}\in[0,1].
+  \label{eq:mac}
+\end{equation}
+The method also assumes that the response is stationary within an analysis window. These assumptions are revisited in
+\secref{sec:res-assumptions}.
+
+\subsection{Learning setting}
+Localisation is a supervised five-class problem. Detection can be posed as supervised classification (reference
+versus changed), but in monitoring practice only data from the undamaged structure exist before a change occurs. We
+therefore also train one-class (novelty) detectors on reference data only \citep{worden2000outlier}. Standard
+generalisation estimates rest on the assumption that training and test samples are drawn i.i.d.\ from the same
+distribution; cross-validation estimates are only meaningful if the folds respect the actual dependence structure.
+Finally, the expected test error of a model can be decomposed into bias, variance and irreducible noise
+\citep{geman1992biasvariance,hastie2009esl}. With very few independent samples, the variance term is large, and
+models with a correct, restrictive structure (higher bias, lower variance) can outperform flexible ones. Our
+experiments test this repeatedly.
+
+% =====================================================================================================
+\section{Problem statement and data}
+\label{sec:problem}
+
+\subsection{The dataset}
+The structure (\figref{fig:setup}a) is a vertical steel cantilever, 1.2\,m high, whose width tapers from 150\,mm at
+the clamp to about 18\,mm at the free end \citep{ragnitz2026dataset}; the FE model uses a thickness of 3\,mm and
+clamps the lowest 5\,cm. A contactless shaker near the base applies broadband white-noise excitation. Four
+accelerometers (A1--A4) at 50, 72, 94 and 116\,cm above the base record the response at 600\,Hz. Magnetic masses were
+attached at 40, 60, 80, 100 and 120\,cm (the tip). Our inventory of the files refines the dataset description in
+three respects.
+\begin{itemize}
+  \item There are \textbf{37 recordings}: one reference recording of the unloaded beam on each of the three days,
+        plus \textbf{34 mass states}. The ``35 structural states'' of the dataset description count the unloaded beam
+        once.
+  \item Masses of 1, 2.5, 5, 10, 25 and 50\,g were applied at every position, and in addition 15 and 20\,g at 40 and
+        60\,cm only. The five position classes therefore contain 8/8/6/6/6 states.
+  \item Each recording lasts about 5\,min (the day-3 reference 10.6\,min). Seven recordings contain short knocks,
+        for example the first 5\,s of 80\,cm/10\,g, which we remove (\secref{sec:preproc}).
+\end{itemize}
+Most importantly, \textbf{the measurement day is confounded with position and mass} (\figref{fig:setup}b).
+\begin{itemize}
+  \item Day~2 contains only 40 and 60\,cm states (5--50\,g; 11 states).
+  \item Day~1 contains 80, 100 and 120\,cm at 10--50\,g, plus 60\,cm/50\,g (10 states).
+  \item Day~3 contains every position at 1 and 2.5\,g, plus 80, 100 and 120\,cm at 5\,g (13 states).
+\end{itemize}
+Any feature that identifies the session therefore carries information about the label.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_setup_design}
+  \caption{(a) The cantilever beam, drawn after the dataset's sketch; the horizontal (width) scale is exaggerated.
+  Squares: accelerometers A1--A4 (height in cm); circles: mass positions (cm); $\times$: approximate shaker location.
+  (b) Measurement day (D1--D3) of each of the 34 mass states; a reference recording exists for each day.}
+  \label{fig:setup}
+\end{figure}
+
+\subsection{Tasks}
+Each recording $s$ is cut into windows $\mathbf{x}_{s,1},\dots,\mathbf{x}_{s,n_s}$. A classifier outputs window-level
+class probabilities, which are averaged over the windows of a recording to give one prediction per structural state.
+\begin{itemize}
+  \item \textbf{Task A (detection)}: binary target, reference vs.\ changed. The samples are the windows of the 34
+        mass states and held-out windows of the three reference recordings.
+  \item \textbf{Task B (localisation)}: five-class target $y_s\in\{40,60,80,100,120\}$\,cm for the 34 mass states.
+\end{itemize}
+The unit of analysis, and of every headline metric, is the \emph{structural state}.
+
+\subsection{Are training and test data i.i.d.?}
+\label{sec:iid}
+This question determined most of our design decisions. The answer is no, in four ways.
+\begin{enumerate}
+  \item \textbf{Windows within a recording are dependent.} They overlap by 50\,\%, share the structural state and
+        share the session. A random window-level split puts near-duplicates of every test window into the training set.
+        The effective sample size is the number of states (34), not the number of windows (749). We quantify the
+        resulting optimism in \secref{sec:res-assumptions}.
+  \item \textbf{Session effects are confounded with the label.} Each day has its own environmental conditions and
+        sensor offsets, and the day predicts the position (\figref{fig:setup}b). A model can thus score above chance by
+        recognising the session. Holding out whole days is not possible without also removing entire regions of the
+        label space: for example, day~2 contains every 40\,cm state of 5\,g or more. Every test state therefore comes
+        from a session that is also represented in training. Our estimates describe generalisation to new structural
+        states within the measured sessions, not to new measurement days.
+  \item \textbf{Severity shift.} Under leave-one-state-out, the neighbours in mass of a test state are in the training
+        set. Holding out all states of one mass value tests generalisation under a shift in severity.
+  \item \textbf{Detection negatives are not independent of the baseline.} With one reference recording per day, the
+        only ``unchanged'' test data are the second halves of the reference recordings, whose first halves define the
+        baseline (\secref{sec:res-detection}).
+\end{enumerate}
+These points lead to the grouped evaluation, the state-level metrics and the day controls described in
+\secref{sec:evaluation}.
+
+% =====================================================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Preprocessing and windowing}
+\label{sec:preproc}
+We use 30\,s windows with 50\,\% overlap, matching the identification windows of the dataset authors. Signals used for
+modal analysis are high-pass filtered at 1\,Hz (4th-order zero-phase Butterworth). A window is discarded if any channel
+deviates from its median by more than 15 robust standard deviations (median absolute deviation). This removed 12 of 767
+windows in 7 recordings; 749 windows remain, 16--38 per recording (median 20).
+
+Each reference recording is split in time. Windows that end before the midpoint only define that day's baseline.
+Windows that start after the midpoint are held-out reference samples for detection, and the six windows that straddle
+the midpoint are dropped. For localisation, where references are never samples, the whole reference recording
+defines the baseline.
+
+\subsection{Features}
+\label{sec:features}
+\paragraph{Generic signal features (the proposal's features).}
+Per sensor and window we compute the following.
+\begin{itemize}
+  \item \emph{Time domain:} mean, standard deviation, RMS, absolute peak, peak-to-peak, crest factor, skewness and
+        kurtosis.
+  \item \emph{Spectral:} from a Welch PSD with 2048-point segments (0.29\,Hz resolution, 0.5--150\,Hz), the spectral
+        centroid, bandwidth, entropy and band power, and the frequencies and heights of the five largest peaks.
+  \item \emph{Cross-sensor:} the six pairwise correlations and three RMS ratios.
+\end{itemize}
+This gives 97 features: 41 time-domain and cross-sensor features and 56 spectral features.
+
+\paragraph{Modal features from FDD.}
+For each window the CSD matrix is estimated with Welch averaging (Hann window, 4096-point segments, 50\,\% overlap,
+four-fold zero padding) and decomposed at every frequency line (\figref{fig:spectra}). Within a search band per mode,
+the spectral maximum is refined by fitting a single-degree-of-freedom resonance with a flat background to the
+logarithm of the first singular value,
+\begin{equation}
+  \log s_1(f)\approx\log\!\Big(\frac{A}{(f_n^2-f^2)^2+(2\zeta f_n f)^2}+B\Big),
+  \label{eq:sdof}
+\end{equation}
+which yields a sub-bin natural frequency $f_n$ and a damping ratio $\zeta$.
+\begin{itemize}
+  \item \emph{Search bands:} 12.0--14.4, 30.0--34.8, 57--65.5, 88--106 and 148--168\,Hz for modes 2--6. They are wide
+        enough for the largest mass-induced drop (about $-9\,\%$ for 50\,g at the tip). Lines within $\pm0.3$\,Hz of
+        the 50\,Hz mains harmonics are masked.
+  \item \emph{Mode 1} (about 3.6\,Hz) is too weakly excited for single 30\,s windows (5--9\,\% scatter). It is
+        estimated once per recording from the CSD averaged over all accepted windows (16384-point segments,
+        0.037\,Hz resolution).
+\end{itemize}
+This yields 31 \textbf{FDD absolute} features: the frequencies and damping ratios of modes 2--6, 20 mode-shape
+components and the per-recording frequency of mode 1.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_fdd_spectra}
+  \caption{First singular value of the CSD matrix for the day-1 reference and two 50\,g states. Grey bands are the
+  search bands of modes 1--6; the line at 50\,Hz is mains interference. A mass at the tip (120\,cm) lowers every
+  mode, whereas a mass at 80\,cm barely moves mode 4.}
+  \label{fig:spectra}
+\end{figure}
+
+\paragraph{Reference-relative features.}
+Following the comparison axiom of \citet{worden2007axioms}, every modal feature is also expressed relative to the
+\emph{same-day} reference recording:
+\begin{itemize}
+  \item the frequency shift $\Delta f_k=100\,(f_k/f_{k,\mathrm{ref}}-1)$ in \% for modes 1--6;
+  \item the damping change $\Delta\zeta_k$;
+  \item the MAC with the reference mode shape (Eq.~\ref{eq:mac});
+  \item the sign-aligned change of each mode-shape component.
+\end{itemize}
+Together these form the 36 \textbf{FDD relative} features. By Eq.~\eqref{eq:perturbation}, the unit vector
+$\mathbf{u}=\Delta\mathbf{f}/\lVert\Delta\mathbf{f}\rVert$ of the six shifts is a severity-independent descriptor of the
+position, which we call the \textbf{shift direction} (6 features). \figref{fig:fingerprints} shows that the measured
+shift patterns follow the FE model closely.
+
+\paragraph{Validation.}
+Before using the FDD features, we compared them with the frequencies published by the dataset authors
+(Appendix~\ref{app:fdd}). For modes 2--4 the mean differences are 0.002--0.050\,Hz (0.01--0.08\,\%), and the FDD
+mode shapes agree with the FE mode shapes (MAC 0.93--0.997). The comparison exposed one property of the published
+table: the reference frequencies paired with the day-3 states are those of the \emph{day-1} reference recording. In
+the published shifts, the day-3 states are therefore offset by about $+0.3$--$0.4\,\%$ in modes 3 and 4. Referencing
+each state to its own day's recording removes most of this offset.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_fingerprints}
+  \caption{Frequency shifts of modes 1--6 for a 25\,g mass at each position: measured (FDD, relative to the same-day
+  reference) and predicted by the FE model. Which modes move depends on where the mass is (Eq.~\ref{eq:perturbation});
+  the FE model over-predicts the shifts at the tip.}
+  \label{fig:fingerprints}
+\end{figure}
+
+\subsection{In-fold drift correction}
+\label{sec:drift}
+Even relative to the same-day reference, the mass states of one day may share a small offset, because the reference
+was recorded at a different time than the other states. Simply centring each day would remove genuine position
+information, because day~2 contains only 40 and 60\,cm. Instead we fit, for each feature and on the training states
+of each fold only,
+\begin{equation}
+  x_s=c_{\mathrm{day}(s)}+a_{\mathrm{pos}(s)}\,m_s+b_{\mathrm{pos}(s)}\,m_s^2+e_s .
+  \label{eq:drift}
+\end{equation}
+The mass effect has no intercept, which identifies the day offsets $c_d$. These offsets are then subtracted from
+every sample of that day. Only the day of a test state is used, never its position or mass. The correction is applied
+either to all FDD relative features or to the frequency shifts before computing the shift direction. The offsets are
+only approximately identified: day~1 has no state below 10\,g and day~2 none below 5\,g, so their offsets are
+extrapolated through the mass curves.
+
+\subsection{Models and their assumptions}
+\label{sec:models}
+\tabref{tab:assumptions} summarises the models, the assumptions each makes about the data and where we check them.
+\begin{itemize}
+  \item \textbf{Logistic regression (LR):} multinomial, L2 penalty, standardised inputs, balanced class weights,
+        $C\in\{0.01,0.1,1,10,100\}$. This is the interpretable linear baseline of the proposal.
+  \item \textbf{LDA and QDA:} Gaussian generative classifiers on standardised inputs.
+        \begin{itemize}
+          \item LDA shares one covariance matrix across classes (linear boundaries); the covariance shrinkage is
+                0, 0.1, 0.5 or the Ledoit--Wolf value.
+          \item QDA estimates one covariance matrix per class (quadratic boundaries); the regularisation is 0.01,
+                0.1, 0.3, 0.6 or 0.9.
+        \end{itemize}
+        We added them to test the Gaussian assumption directly.
+  \item \textbf{Random forest (RF)} \citep{breiman2001rf}: 300 trees, $\sqrt{p}$ features per split, balanced class
+        weights, maximum depth $\in\{2,4,8,\infty\}$.
+  \item \textbf{Gradient boosting (GB):} histogram-based, 150 iterations, balanced class weights, learning rate
+        $\in\{0.05,0.1\}\times$ depth $\in\{2,3\}$.
+  \item \textbf{One-class detectors (Task A),} trained on reference windows only:
+        \begin{itemize}
+          \item Mahalanobis distance with a Ledoit--Wolf covariance \citep{worden2000outlier,ledoit2004shrinkage};
+          \item one-class SVM (RBF kernel, $\nu=0.05$);
+          \item isolation forest (300 trees).
+        \end{itemize}
+        The decision threshold is the 95th percentile of \emph{out-of-sample} reference-window scores, obtained by
+        leaving out one reference recording at a time within the training fold. This avoids relying on a $\chi^2$
+        quantile, which would presuppose Gaussian data. A state is flagged when more than half of its windows exceed
+        the threshold.
+  \item \textbf{Physics-informed curve classifier (Task B).} Following Eq.~\eqref{eq:perturbation}, each position
+        $p$ is described by one smooth curve per mode $k$ in the unknown mass, $g_{pk}(m)=a_{pk}m+b_{pk}m^2$, fitted
+        by least squares to the mean shifts of the training states. This gives two parameters per mode and position,
+        60 in total. A test state with shifts $\Delta f_k$ is assigned to
+        \begin{equation}
+          \hat p=\arg\min_{p}\;\min_{0\le m\le 60\,\mathrm{g}}\;\sum_{k=1}^{6}
+          \Big(\frac{\Delta f_k-g_{pk}(m)}{\sigma_k}\Big)^2 ,
+          \label{eq:curve}
+        \end{equation}
+        where $\sigma_k$ is the residual standard deviation of mode $k$ in training. This is a Gaussian likelihood with
+        independent per-mode noise and the mass as a latent variable. Optional day-offset terms (Eq.~\ref{eq:drift})
+        implement the drift correction.
+  \item \textbf{FE model-based baseline (no training).} We use our Python port of the authors' FE model: an
+        Euler--Bernoulli beam with 120 elements, the width profile of the beam and the sensor and attachment point
+        masses. Its reference frequencies agree with the measured ones within about 1.5\,\% for modes 1--4 and
+        3--4\,\% for modes 5--6. It predicts the relative shifts for every candidate position and masses from 0 to
+        100\,g in 0.5\,g steps. A state is assigned to the position whose best-matching mass minimises the authors'
+        objective over modes 2--4 (as in the dataset's script), or over modes 1--4.
+  \item \textbf{Day-only baseline:} the most frequent position among the training states of the same day. It
+        quantifies how much the session alone reveals.
+\end{itemize}
+We did not train a neural network on raw windows. The proposal made this conditional on the sample size, and the
+learning curves (\secref{sec:res-ablation}) show that additional windows do not add information when only 34
+independent states exist.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Models, the assumptions they make about the data, and where these are checked.}
+  \label{tab:assumptions}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{5.0cm}L@{}}
+    \toprule
+    Model / step & Main assumption & Check in this study \\
+    \midrule
+    FDD features & broadband excitation, light damping, well-separated modes, stationarity within a window &
+      modes well separated (Fig.~\ref{fig:spectra}); FDD frequencies match published ones (App.~\ref{app:fdd});
+      mode~1 too weakly excited per window; stationarity not tested \\
+    Logistic regression & log-odds linear in the features & indirect: no nonlinear model is significantly better
+      (Sec.~\ref{sec:res-ablation}) \\
+    LDA & Gaussian classes with a shared covariance & tested: violated for raw shifts (classes are rays);
+      with shift directions LDA reaches the accuracy of LR (Sec.~\ref{sec:res-assumptions}) \\
+    QDA & Gaussian classes, one covariance each & tested: too many parameters for 6--8 states per class \\
+    RF, GB & none (nonparametric, high capacity) & validation curves (Sec.~\ref{sec:res-ablation}) \\
+    Mahalanobis detector & reference windows approximately Gaussian & partly violated (5 of 15 reference
+      frequencies non-normal); empirical threshold instead of $\chi^2$ \\
+    Curve classifier & quadratic mass curves, Gaussian per-mode residuals, same curves on all days &
+      quadratic form tested (Sec.~\ref{sec:res-assumptions}); residual distribution and day-invariance not tested \\
+    FE model-based & FE model is correct; no data needed & model error visible at the tip
+      (Fig.~\ref{fig:fingerprints}) \\
+    All learned models & i.i.d.\ samples & violated; grouped evaluation (Sec.~\ref{sec:iid},
+      \ref{sec:res-assumptions}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Evaluation protocol}
+\label{sec:evaluation}
+\begin{itemize}
+  \item \textbf{Grouped cross-validation.} The main protocol is leave-one-state-out (LOSO): 34 folds for Task B and 37
+        for Task A. Leave-one-mass-out (LOMO) holds out all states of one mass value (8 folds) to test generalisation
+        to unseen severities.
+  \item \textbf{Hyperparameters.} For Task B they are selected by nested cross-validation: a 4-fold stratified group
+        split of the training states only, scored by window-level balanced accuracy. Task A has only three reference
+        recordings, which makes inner folds degenerate, so its models use fixed default settings. To limit run time, the
+        ablations, permutation tests, learning curves and validation curves also use fixed settings, so their numbers
+        differ slightly from the main tables.
+  \item \textbf{In-fold transforms.} Imputation, standardisation, the drift correction and the shift directions are
+        fitted inside every outer fold, inner fold and permutation. Every feature set is defined by an explicit list of
+        names, so bookkeeping columns (day, window index) can never enter a model.
+  \item \textbf{Metrics.} For localisation we report state-level accuracy, macro-F1 and the mean absolute
+        localisation error (MAE) in cm. For detection we report ROC-AUC, balanced accuracy (always answering
+        ``changed'' would already give 34/37 = 92\,\% accuracy), the detection rate per mass and false alarms on the three
+        held-out reference halves. A \emph{cross-day} negative control compares those halves with another day's
+        baseline.
+  \item \textbf{Uncertainty and tests.}
+        \begin{itemize}
+          \item 95\,\% percentile bootstrap intervals from 2000 resamples of states, not windows;
+          \item exact McNemar tests on paired state-level outcomes;
+          \item label-permutation tests that permute positions \emph{within each day}, which keeps the day--position
+                association so that the null includes everything the day alone explains, and globally (200
+                permutations for LR and the curve classifier, 100 for RF);
+          \item an audit of how well each feature family predicts the measurement day.
+        \end{itemize}
+\end{itemize}
+With 34 states, one state corresponds to 2.9 accuracy points, and many of the differences below are within the
+confidence intervals.
+
+% =====================================================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Localisation (Task B)}
+\label{sec:res-loc}
+Tables~\ref{tab:ml} and~\ref{tab:physics} give the main comparison, \figref{fig:bymass}a the accuracy by mass and
+\figref{fig:confusions} the confusion matrices.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Localisation accuracy of the machine-learning models (LOSO, 34 states, nested hyperparameter selection;
+  95\,\% bootstrap intervals over states). $p$ = number of features.}
+  \label{tab:ml}
+  \input{tables/tab_ml}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Physics-based models and baselines (LOSO, 34 states). MAE = mean absolute localisation error. ``Published
+  shifts'' are computed from the frequencies in the dataset's modal table.}
+  \label{tab:physics}
+  \input{tables/tab_physics}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Feature representation matters more than the model.}
+        \begin{itemize}
+          \item The generic features reach at most 0.79 (spectral features with gradient boosting), and 0.62--0.71 when
+                all 97 are used.
+          \item The FDD features reach 0.85--0.91 with logistic regression and random forests.
+          \item In a paired comparison with the best generic-feature model, the best FDD model (shift direction with
+                LR, 0.91) is right on 5 states that the generic model misses and wrong on 1 it gets right ($p=0.22$).
+                Against all 97 generic features with boosting (0.71), the split is 8 to 1 ($p=0.039$).
+        \end{itemize}
+  \item \textbf{Physical structure helps most.}
+        \begin{itemize}
+          \item The curve classifier localises 33 of 34 states (MAE 1.2\,cm).
+          \item It is significantly better than the best generic-feature model (6 vs.\ 0 discordant states,
+                $p=0.031$).
+          \item It shows the same tendency against the best FDD machine-learning model (2 vs.\ 0, $p=0.50$) and the
+                FE method (3 vs.\ 0, $p=0.25$), but with 34 states these differences are not significant.
+        \end{itemize}
+  \item \textbf{The model-based method works but inherits model error.} Without any training, the authors' FE
+        approach localises 0.88 of the states (0.94 with modes 1--4). The FE model over-predicts the shifts near the tip
+        (\figref{fig:fingerprints}), whereas the curve classifier learns the actual curves.
+  \item \textbf{Six features suffice.} With LR, the six raw frequency shifts alone localise as many states as all 36
+        relative features (0.85; 0.88 with drift correction; \tabref{tab:gauss}). Normalising them to the
+        severity-independent shift direction adds one to two states (0.91), a difference within the confidence
+        intervals.
+  \item \textbf{More features can hurt.} Adding the 97 generic features to the modal features lowers logistic
+        regression from 0.85 to 0.71 (\secref{sec:bias-variance}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_accuracy_by_mass}
+  \caption{Share of states localised correctly, by added mass, (a) leave-one-state-out and (b) leave-one-mass-out
+  (the whole mass value is unseen in training). There are five states per mass except 15 and 20\,g (two each); the
+  dotted line is chance (0.2).}
+  \label{fig:bymass}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_confusions}
+  \caption{LOSO confusion matrices (34 states; accuracy in brackets): (a) best generic-feature model, (b) best FDD
+  machine-learning model, (c) physics-informed curve classifier.}
+  \label{fig:confusions}
+\end{figure}
+
+\paragraph{Where the errors are.}
+For the curve classifier and for LR and RF on modal features, the errors concentrate at 1\,g
+(\figref{fig:bymass}a). These models localise every state of 5\,g or more, except 40\,cm/5\,g with the direction
+features and LR. Gradient boosting on modal features also misses a few heavier states, and the generic features
+mostly fail at 2.5\,g and miss some heavier states as well. The remaining modal errors are confusions between 40 and 80\,cm
+and between 60 and 100\,cm (\figref{fig:confusions}). These are the position pairs with similar shift patterns: mode~4
+barely moves for a mass at 40 or 80\,cm, and mode~3 barely moves at 60 or 100\,cm (Figures~\ref{fig:fingerprints}
+and~\ref{fig:geometry}). The curve classifier's single error is 80\,cm/1\,g, predicted as 40\,cm.
+
+\subsection{Is the measurement day a shortcut?}
+\label{sec:res-day}
+\begin{itemize}
+  \item \textbf{The generic features carry a strong session fingerprint.} They identify the day of a held-out state
+        perfectly (accuracy 1.00 for the time-domain and all-generic sets; 0.91--0.97 for the spectral set). Their most
+        important random-forest inputs are the per-sensor signal means, i.e.\ accelerometer offsets, which describe the
+        session rather than the structure (Appendix~\ref{app:extra}).
+  \item \textbf{The FDD features also predict the day} (0.82--0.88). This is expected from the design: the shifts
+        encode position and mass, and these determine the day.
+  \item \textbf{The decisive control is the permutation test} (\tabref{tab:perm}). Permuting positions within each day
+        keeps everything that the day alone could explain, and all three models remain far above this null distribution
+        ($p$ at its minimum).
+  \item \textbf{The day-only baseline localises only 0.18 of the states.} This is below chance because leaving a state
+        out removes it from its own day's count. The best possible assignment of one position per day would reach
+        12/34 = 0.35, which the within-day null already includes.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Label-permutation tests (fixed default hyperparameters, so observed accuracies differ slightly from
+  \tabref{tab:ml}). Within-day permutations keep the association between day and position.}
+  \label{tab:perm}
+  \input{tables/tab_perm}
+\end{table}
+
+\subsection{Detection (Task A)}
+\label{sec:res-detection}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Detection, LOSO over 34 mass states and 3 held-out reference halves (positive class = changed). False
+  alarms are counted on the reference halves, compared with a baseline from the first half of the same recording
+  (same day) or with another day's baseline (cross day).}
+  \label{tab:detection}
+  \input{tables/tab_detection}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{The generic features cannot detect the change} (\tabref{tab:detection}). Supervised models flag every
+        held-out reference as changed (balanced accuracy about 0.5). The one-class detectors either miss most changes
+        or raise false alarms.
+  \item \textbf{Same-day referenced modal features separate changed states from the reference data.} The one-class
+        SVM flags 30 of 34 mass states and none of the held-out reference halves (balanced accuracy 0.94). The
+        Mahalanobis and isolation-forest detectors reach 0.91.
+  \item \textbf{Supervised classifiers rank well but are poorly calibrated.} They reach AUCs up to 0.98, but at the
+        default threshold they also flag references. With only three reference recordings, the supervised decision
+        boundary of the ``unchanged'' class is poorly determined. Detectors trained on reference data are the more
+        appropriate tool, as is common practice in SHM.
+  \item \textbf{Detection depends on mass and position} (\figref{fig:detection}). Every one-class detector on FDD relative features flags all states of 5\,g or more; the one-class SVM also flags all 2.5\,g states. At 1\,g, the detectors
+        without false alarms flag only the tip position.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_detection_by_mass}
+  \caption{Share of mass states detected, by added mass (LOSO). The yellow curve is the conservative check in which
+  each day's estimated session offset is removed from the mass states before scoring (frequency shifts only).}
+  \label{fig:detection}
+\end{figure}
+
+\paragraph{What the false-alarm estimate can and cannot show.}
+The held-out negatives are compared with a baseline from the same recording, whereas every mass state is a separate
+recording. The 0/3 false alarms therefore do not show how often an independent recording of the unchanged beam would
+be flagged. Part of a mass state's deviation may also be a session offset rather than the mass. Two conservative checks
+bound how much of the detection can be credited to the mass.
+\begin{enumerate}
+  \item \textbf{Session offset removed.} One-class detectors on the frequency shifts alone (modes 2--6) detect 27--29
+        of 34 states with 0/3 false alarms. We then subtract, in each fold, each day's offset estimated from the
+        training mass states with Eq.~\eqref{eq:drift}. After this, 26--27 states remain detected: every state of 10\,g
+        or more, 5\,g at 60--120\,cm, 2.5\,g at 100 and 120\,cm (and at 60\,cm for two of the three detectors), and
+        1\,g only at 120\,cm.
+  \item \textbf{Shift relative to the session offsets.} After same-day referencing, the estimated offsets between a
+        day's reference and its other recordings reach 0.10--0.24\,\% depending on the mode (Appendix~\ref{app:extra}).
+        We credit a state's shift to the mass only if, in at least one mode, it is at least twice the largest such
+        offset (\tabref{tab:ratio}). This holds for every state of 5\,g or more, for 2.5\,g at 60, 100 and 120\,cm, and
+        for 1\,g at 100 and 120\,cm.
+\end{enumerate}
+Taken together, the detection that can be credited to the mass reaches down to 10\,g at 40\,cm, 5\,g at 80\,cm,
+2.5\,g at 60 and 100\,cm, and 1\,g at the tip. Smaller changes cannot be separated from session-to-session variation
+in this experimental design. The 40\,cm limit rests on the day-2 offset estimate, because every 40\,cm state of 5\,g
+or more was recorded on day~2. The cross-day control confirms that the baseline must come from the same session: when
+a reference half is compared with another day's baseline, the one-class detectors flag 1--3 of the 3 halves.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Largest frequency shift of each state (modes 1--4 and 6), divided by the largest session offset of the same
+  mode. Values of 2 or more (bold) are credited to the mass; -- = not measured.}
+  \label{tab:ratio}
+  \input{tables/tab_ratio}
+\end{table}
+
+\subsection{Ablations: features, drift, sensors, sample size and complexity}
+\label{sec:res-ablation}
+
+\paragraph{Feature representation (RQ3).}
+\begin{itemize}
+  \item Among the generic features, the spectral set (0.59--0.79) beats the time-domain set (0.50--0.62). All 97
+        together are \emph{worse} than the spectral set alone, because the time-domain statistics mostly add
+        session-specific dimensions.
+  \item Absolute and same-day-relative modal features perform similarly for localisation (0.88 vs.\ 0.85 with LR; one
+        state, $p=1.0$), but for detection the relative features are far better (balanced accuracy 0.91--0.94 against 0.70--0.81 for
+        the one-class detectors; \tabref{tab:detection}).
+  \item Mode~1, estimated per recording, is valuable. Without it the curve classifier drops from 0.97 to 0.91
+        (\tabref{tab:sensors}, ``All 4''). Mode~1 is the mode that best separates 40 from 80\,cm and 60 from
+        100\,cm (\figref{fig:geometry}b).
+\end{itemize}
+
+\paragraph{Drift correction.}
+After same-day referencing, the remaining day offsets are at most 0.24\,\% (0.47\,\% for the noisy mode~5).
+\begin{itemize}
+  \item Removing them leaves the predictions of LR and RF unchanged.
+  \item It costs the curve classifier one state (0.97 to 0.94), probably because the estimated offsets add noise.
+  \item It changes the FE method by $+2$ states with modes 2--4 and by $-3$ with modes 1--4.
+  \item For the \emph{published} shifts, whose day-3 states are paired with another day's reference, the same
+        correction raises the curve classifier from 0.74 to 0.94 and the FE method from 0.79 to 0.82
+        (\tabref{tab:physics}).
+\end{itemize}
+The correction is therefore essential when the baseline comes from another session, and unnecessary when it comes
+from the same session.
+
+\paragraph{Sensor information (RQ3).}
+\tabref{tab:sensors} and \figref{fig:sensors} cover every subset of the four accelerometers. Because the subsets are
+ranked by the same LOSO accuracy, these results are descriptive.
+\begin{itemize}
+  \item \textbf{Frequencies are global.} The curve classifier using modes 2--6 from the single accelerometer at
+        72\,cm (0.91) is as accurate as with all four sensors (0.91).
+  \item \textbf{Sensor placement matters.} The worst single sensor (94\,cm, 0.74) sits almost exactly on a node of
+        modes 2 and 6 in the FE model (relative amplitude 0.02--0.03), so these two modes are poorly observed there.
+  \item \textbf{Mode-shape features gain only a little from more sensors.} LR on the FDD features rises from 0.82 with
+        the best single sensor to 0.88 with two or three.
+  \item \textbf{The generic features depend strongly on the sensor} (0.26--0.62 for single sensors) and do not improve
+        when all four are combined.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Sensor ablation: best LOSO accuracy among the subsets of each size, and the worst single sensor (fixed
+  settings for RF; modes 2--6 only, because mode~1 is estimated from all sensors).}
+  \label{tab:sensors}
+  \input{tables/tab_sensors}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_sensor_ablation}
+  \caption{Sensor ablation over all 15 subsets of the four accelerometers. Markers are individual subsets; lines
+  connect the best subset of each size.}
+  \label{fig:sensors}
+\end{figure}
+
+\paragraph{Training-sample size (RQ3).}
+\figref{fig:learning} shows learning curves in two directions.
+\begin{itemize}
+  \item \textbf{More structural states help steadily.} LR on FDD features improves from 0.49 with 5 training states to
+        0.79 with 30, and on the generic features from 0.37 to 0.64. The curves flatten only between 30 and 33 states.
+  \item \textbf{The curve classifier is the most sample-efficient}, though not monotonic: 0.83, 0.75, 0.81, 0.88, 0.92,
+        0.95 and 0.97 for 5, 10, 15, 20, 25, 30 and 33 states.
+        \begin{itemize}
+          \item With one state per position, the quadratic curve is underdetermined, and the least-squares fit
+                effectively reduces to a shift-direction template, which works well.
+          \item With about 10 states, some positions are represented only by one or two small-mass states, and the
+                curve fits through them are unstable.
+        \end{itemize}
+  \item \textbf{More windows per state help little.} Training on one 30\,s window per state instead of all costs the
+        RF on FDD features almost nothing (0.81 vs.\ 0.82); LR drops from 0.79 to 0.68. Windows of one recording are
+        close to replicates.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_learning_curves}
+  \caption{Learning curves (fixed settings): (a) accuracy vs.\ number of training states (20 random draws, at least
+  one state per position; bars = SD); (b) accuracy vs.\ windows per training state, using all 33 training states.}
+  \label{fig:learning}
+\end{figure}
+
+\paragraph{Window length.}
+Longer windows give more precise frequencies: the median within-state standard deviation of the mode-2 shift falls
+from 0.35\,\% (10\,s) to 0.21, 0.14 and 0.09\,\% (20, 30, 60\,s). In return there are fewer windows: 63, 31, 20 and
+9 per state.
+\begin{itemize}
+  \item Between 10 and 30\,s, accuracy shows no consistent trend.
+  \item 60\,s windows are worse for LR (0.68) and the curve classifier (0.85).
+  \item 30\,s, the authors' identification length, is the best or near-best choice for the modal models
+        (Appendix~\ref{app:extra}).
+\end{itemize}
+
+\paragraph{Model complexity (RQ3) and linear vs.\ nonlinear models (RQ4).}
+\figref{fig:validation} shows validation curves.
+\begin{itemize}
+  \item \textbf{On modal features, low capacity generalises best.}
+        \begin{itemize}
+          \item LR needs only weak regularisation: 0.85 for $C=10$--100 against 0.74 for $C\le0.1$.
+          \item The RF is best at depth 2 (0.88) and loses slightly at larger depths (0.82 unlimited).
+          \item GB is best after 5--10 iterations (0.82) and degrades to 0.74--0.76 after 100--200, while its training
+                accuracy stays at 1.0.
+        \end{itemize}
+  \item \textbf{On the generic features, complexity matters little} (LR 0.62--0.76, RF 0.53--0.68, GB 0.68--0.71),
+        with a large gap between training and test accuracy throughout.
+  \item \textbf{Linear vs.\ nonlinear.} Paired McNemar tests compare LR with RF and with GB on every feature set. None
+        of the differences is significant (all $p\ge0.06$).
+        \begin{itemize}
+          \item On the modal features, LR is at least as accurate as both nonlinear models and beats GB by 3--5 states
+                ($p=0.06$--0.25).
+          \item Only on feature sets that contain the generic features does boosting gain 1--3 states over LR
+                ($p\ge0.25$).
+        \end{itemize}
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_validation_curves}
+  \caption{Validation curves (fixed settings otherwise): LOSO accuracy (solid) and training accuracy (dotted) as a
+  function of model capacity, for FDD relative + drift-corrected features and the 97 generic features.}
+  \label{fig:validation}
+\end{figure}
+
+\subsection{Generalisation to unseen masses (leave-one-mass-out)}
+\label{sec:res-lomo}
+\begin{table}[htbp]
+  \centering\small
+  \caption{Leave-one-mass-out localisation: all states of one mass value are held out (8 folds), pooled over the 34
+  states. The LOSO column repeats Tables~\ref{tab:ml}--\ref{tab:physics}; the last four columns count correctly
+  localised states.}
+  \label{tab:lomo}
+  \input{tables/tab_lomo}
+\end{table}
+
+Generalising to a mass value never seen in training is \emph{not harder} than leave-one-state-out: most models score
+the same or higher (\tabref{tab:lomo}, \figref{fig:bymass}b). Across all configurations, the modal machine-learning
+models reach 0.79--1.00, and the curve classifier and the FE method 0.88--0.94.
+
+A plausible explanation follows from where the errors occur. Under LOSO, a held-out 1\,g state is classified while
+the four other 1\,g states are in the training set. They were measured on the same day at other positions and have
+almost identical, near-zero shift vectors, so as nearest neighbours they pull the test state towards a wrong position.
+Under LOMO these near-duplicates are absent. The decision regions learnt from the larger masses, which are separated
+by shift direction, then extend down to small shifts. LR on the FDD relative features localises all 34 states,
+including all five 1\,g states; with only five such states this should not be over-interpreted. The curve classifier
+must extrapolate its quadratic curves outside the training range and misplaces one 50\,g state (40 to 80\,cm) and
+80\,cm/1\,g (80 to 40\,cm).
+
+\subsection{Checking the assumptions}
+\label{sec:res-assumptions}
+
+\paragraph{Ignoring the grouping.}
+\tabref{tab:iid} repeats two localisation models with three cross-validation schemes and the same fixed
+hyperparameters.
+\begin{itemize}
+  \item \textbf{Random window-level folds} treat windows as i.i.d. They report window accuracies of 0.84--0.98.
+  \item \textbf{Grouped folds} keep all windows of a state together. Grouped 5-fold and LOSO agree with each other
+        (0.55--0.83).
+\end{itemize}
+Ignoring the grouping thus inflates window-level accuracy by 15--34 percentage points relative to grouped 5-fold
+cross-validation. The inflation is largest for the random
+forest on the generic features (0.88 vs.\ 0.55), the most flexible model on the features with the strongest session
+fingerprint. It memorises recordings rather than learning positions.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{What treating windows as i.i.d.\ would report. Window-level accuracy under random (ungrouped) 5-fold,
+  state-grouped 5-fold and leave-one-state-out cross-validation, with the same fixed hyperparameters.}
+  \label{tab:iid}
+  \input{tables/tab_iid}
+\end{table}
+
+\paragraph{Are the classes Gaussian? LDA and QDA.}
+LDA assumes that each class is a Gaussian cloud and that all classes share one covariance matrix; QDA allows one
+covariance matrix per class. Equation~\eqref{eq:perturbation} predicts something different: the states of one
+position should lie along a ray from the origin, at a distance that grows with the mass.
+\begin{itemize}
+  \item \textbf{The rays are there} (\figref{fig:geometry}). For every position, 97--99.8\,\% of the (uncentred)
+        energy of the state-mean shift vectors lies along a single direction. Variation between the states of a class,
+        mostly along its ray, accounts for 88--99\,\% of the window-level scatter within the class.
+        These shares are dominated by the heavy masses. For individual states, the cosine between the shift vector
+        and the ray of its position (fitted on the other states) has a median of 0.99 for 10--50\,g, 0.96 for 5\,g,
+        0.93 for 2.5\,g and 0.88 for 1\,g. Small-mass states scatter around the ray, which is where the
+        localisation errors occur.
+  \item \textbf{The rays point in different directions} (absolute cosines between the position directions 0.41--0.85).
+        A shared covariance matrix is therefore a poor description of the classes.
+  \item \textbf{LDA fails on the shifts} (\tabref{tab:gauss}). On the six raw frequency shifts it localises 0.62 of
+        the states (0.68 with drift correction), against 0.85--0.88 for LR on the same six features (7--8 vs.\ 0
+        discordant states, $p\le0.02$). Its errors are telling: most small-mass states at 60--120\,cm are assigned
+        to 40\,cm, the class whose mean lies closest to the origin. A Gaussian centred halfway along each ray cannot
+        represent the states near the origin. With all 31 or 36 FDD features, LDA also reaches only 0.68.
+  \item \textbf{QDA does better} (0.79--0.82), because a class-specific covariance can stretch along each ray. It
+        still trails LR.
+  \item \textbf{The direction transform fixes LDA.} After the shift vectors are normalised to unit length, every ray collapses to a compact cluster, and LDA reaches the accuracy of LR (0.91), although the two models
+        err on different states (2 vs.\ 2 discordant). This is consistent with, but does not prove, approximately
+        Gaussian classes in direction space.
+  \item \textbf{On the generic features}, QDA must estimate a full covariance matrix per class from 6--8 states and
+        overfits (0.47--0.56, significantly worse than LR on the spectral and all-generic sets).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_class_geometry}
+  \caption{State-mean frequency shifts of the 34 mass states in two projections of the six-dimensional shift space;
+  lines are the dominant direction of each position. Each class lies along a ray from the origin, not in a Gaussian
+  cluster. (a) In modes 3 and 4, 40 and 80\,cm (and 60 and 100\,cm) share a direction; (b) mode~1 separates them.}
+  \label{fig:geometry}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Gaussian generative classifiers (nested LOSO) against logistic regression (LR) on the same features.
+  ``Discordant'' gives the number of states localised correctly only by LR / only by LDA (or QDA); $p$ is from the
+  exact McNemar test. The ``6 raw $\Delta f$'' rows use only the six frequency shifts.}
+  \label{tab:gauss}
+  \input{tables/tab_gauss}
+\end{table}
+
+\paragraph{Within-state Gaussianity.}
+Within one state, the window values of a feature vary mainly through measurement noise and slow drift within the
+recording. \tabref{tab:normality} reports
+Shapiro--Wilk tests on these within-state distributions.
+\begin{itemize}
+  \item \textbf{The FDD frequency shifts are the closest to Gaussian:} 15\,\% of the tests reject normality at the
+        5\,\% level, against the nominal 5\,\%. Part of the excess is expected, because overlapping windows are
+        positively correlated, which the test ignores.
+  \item \textbf{Bounded or discretised features are not Gaussian.} The MAC values, bounded by 1, are rejected in
+        49\,\% of the tests. The generic spectral features, whose peak frequencies are quantised to the 0.29\,Hz grid,
+        are rejected in 58\,\%.
+  \item \textbf{For the reference recordings}, which the Mahalanobis detector models as Gaussian, 5 of 15 frequency
+        features are rejected. This supports our choice of an empirical rather than a $\chi^2$ threshold.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Shapiro--Wilk tests of within-state normality: share of (state, feature) pairs with $p<0.05$ and $p<0.001$.
+  Overlapping windows are correlated, so the tests are approximate.}
+  \label{tab:normality}
+  \input{tables/tab_normality}
+\end{table}
+
+\paragraph{Are the mass curves quadratic?}
+The curve classifier assumes that each mode's shift is a quadratic function of the mass at each position. We
+predicted every state's shift from the other 33 states with linear and quadratic mass curves (\tabref{tab:masscurve}).
+\begin{itemize}
+  \item For modes 2--4 the quadratic term is needed: leave-one-state-out $R^2$ rises from 0.89--0.93 to 0.93--0.99. It
+        captures the bending of the curves for heavy masses (\figref{fig:geometry}).
+  \item For mode~1 the linear curve is already sufficient (0.99).
+  \item For the noisy modes 5 and 6, the extra parameter \emph{hurts} ($R^2$ 0.87 and 0.66 linear vs.\ 0.44 and 0.50
+        quadratic). It fits noise rather than curvature, a small-scale instance of the bias--variance trade-off.
+\end{itemize}
+The curve classifier tolerates this because Eq.~\eqref{eq:curve} weights each mode by its residual scale, which
+down-weights modes 5 and 6.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Leave-one-state-out $R^2$ of the state-mean frequency shift predicted from position, mass and (optionally)
+  day offsets, for linear and quadratic mass curves. Bold = best per mode.}
+  \label{tab:masscurve}
+  \input{tables/tab_masscurve}
+\end{table}
+
+% =====================================================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Answers to the research questions}
+\begin{itemize}
+  \item \textbf{RQ1 -- Detection.} Changed states can be distinguished from reference states, provided two conditions
+        hold: the features describe the structure rather than the session, and the baseline comes from the same session.
+        With same-day referenced modal features, one-class detectors trained only on reference data separate 28--30 of
+        34 changed states from held-out reference data (balanced accuracy 0.91--0.94), whereas the generic features
+        fail. Conservatively, the detections attributable to the mass reach down to between 1\,g (at the tip) and
+        10\,g (at 40\,cm). The false-alarm rate for independent recordings of the unchanged beam cannot be estimated
+        from this dataset.
+  \item \textbf{RQ2 -- Localisation.} The five positions can be distinguished: 85--91\,\% of the states with LR and RF on
+        modal features, and 97\,\% (mean error 1.2\,cm) with the physics-informed curve classifier.
+        The best models localise every state of 5\,g or more. The remaining errors involve the smallest masses and the
+        position pairs with similar modal sensitivity (40/80 and 60/100\,cm). The within-day permutation tests show that
+        this accuracy is not explained by the measurement session.
+  \item \textbf{RQ3 -- What drives generalisation.}
+        \begin{itemize}
+          \item \emph{Feature representation} is the dominant factor: 0.50--0.79 for the generic features against
+                0.85--0.97 for modal features with LR, RF and the curve classifier. The mass effects (0.02--9\,\% of a
+                natural frequency) are mostly smaller than the 0.29\,Hz resolution of the generic spectral features,
+                so sub-bin, mode-aligned frequency estimates are essential. Normalising to a same-day reference matters
+                more than any post-hoc correction, and the six-dimensional shift direction is the best machine-learning
+                representation.
+          \item \emph{Sensor information:} one well-placed accelerometer suffices for frequency-based localisation,
+                because natural frequencies are global; a sensor near a mode's node loses that mode. Mode-shape
+                features benefit only slightly from more sensors, and the generic features depend strongly on which
+                sensor is used.
+          \item \emph{Training-sample size:} performance is limited by the number of distinct structural states, not
+                by the number of windows.
+          \item \emph{Model complexity:} low-capacity models generalise best (\secref{sec:bias-variance}).
+        \end{itemize}
+  \item \textbf{RQ4 -- Linear vs.\ nonlinear.} Nonlinear models never significantly improve on logistic regression.
+        In the right representation the problem is close to linear: at a fixed position the shifts grow almost
+        proportionally with mass, and logistic regression on the six shift directions localises all but three states,
+        two of them at 1\,g.
+\end{itemize}
+
+\subsection{Bias and variance with 34 independent samples}
+\label{sec:bias-variance}
+Our results trace the bias--variance trade-off in a regime where the number of independent samples is tiny.
+\begin{itemize}
+  \item \textbf{The validation curves are the textbook picture} (\figref{fig:validation}). For trees and boosting,
+        training accuracy reaches 1.0 at low capacity while test accuracy peaks early (RF depth 2, 5--10 boosting
+        iterations) and then declines. For LR, strong regularisation ($C\le0.1$) underfits the modal features
+        (high bias), and weak regularisation is best because six to 36 well-chosen features carry little noise.
+  \item \textbf{The learning curves are in a variance-dominated regime} (\figref{fig:learning}). Test accuracy keeps
+        rising with the number of training states and has not clearly saturated for the machine-learning models.
+        Additional windows reduce noise \emph{within} a state but add no new structural configurations, so they do not
+        reduce the variance that matters.
+  \item \textbf{More features means more variance.} Ninety-seven generic features against 34 states give a flexible
+        model many ways to fit session signatures such as sensor offsets. Adding them to the modal features lowers LR
+        from 0.85 to 0.71: the extra dimensions add variance without adding signal.
+  \item \textbf{Model structure is the strongest lever.}
+        \begin{itemize}
+          \item The FE method has no variance at all, since nothing is fitted, but it is biased by model error.
+          \item Gradient boosting has little bias but high variance.
+          \item The curve classifier sits in between: 60 parameters constrained by physics. It reaches 0.83 with only
+                five training states and 0.97 with 33, more than any other model.
+        \end{itemize}
+  \item \textbf{The same trade-off appears inside the model.} The quadratic term helps for well-measured modes and hurts
+        for noisy ones (\tabref{tab:masscurve}). The Ledoit--Wolf shrinkage in the Mahalanobis detector deliberately accepts bias to make
+        a 35-dimensional covariance matrix estimable from only 18--37 reference windows. For LDA, nested
+        cross-validation chose shrinkage mainly for the direction features.
+\end{itemize}
+
+\subsection{What the parametric assumptions buy, and where they fail}
+\citet{ng2002generative} argue that generative classifiers can converge faster than discriminative ones when their
+assumptions approximately hold. Our LDA results illustrate both sides.
+\begin{itemize}
+  \item \textbf{When the assumption fails, the generative model fails.} On raw shifts the Gaussian class model is
+        wrong, because the classes are rays and the variance grows with the mass, and LDA (0.62) falls well behind LR (0.85) on the same six features.
+  \item \textbf{A transformation can repair the assumption.} After normalising the shifts to unit length, the Gaussian model becomes adequate for
+        classification, and LDA reaches the accuracy of LR (0.91).
+  \item \textbf{A model of the true geometry does best.} The curve classifier models the rays explicitly, with a
+        latent mass and Gaussian residuals per mode, and is the best model overall.
+\end{itemize}
+The general lesson is that checking the simplifying assumptions against the physics and the data, rather than only
+comparing accuracies, explains \emph{why} a model works and suggests a representation in which simple models
+suffice. Several assumptions remain unchecked: stationarity within a window, independence of noise across modes,
+and equality of the mass curves across days.
+
+\subsection{Data-driven vs.\ model-based localisation}
+The authors' FE method needs no training data and localises 0.88--0.94 of the states. The data-driven curve
+classifier reaches 0.97 because it learns the actual shift curves, whereas the FE model over-predicts the shifts near
+the tip. With a few calibration states, a natural next step would be to combine the two, using FE simulations as prior
+information or as additional training data and correcting them with measured states.
+
+% =====================================================================================================
+\section{Limitations}
+\label{sec:limits}
+\begin{itemize}
+  \item \textbf{Few independent units.} With 34 mass states, confidence intervals are $\pm$0.1--0.15 wide, and most
+        differences between the better models are not significant. Many configurations were compared, so
+        ``best-of'' selections (the best sensor subsets, best-vs.-best comparisons) are optimistic.
+  \item \textbf{Exploration on the same data.} Some design choices were informed by exploring the same dataset; for
+        example, the curve classifier was first tried on the published shifts, and LDA/QDA and the assumption checks
+        were added late. All reported numbers are nevertheless leave-one-state-out or leave-one-mass-out, without
+        information from the test state.
+  \item \textbf{Sessions.} Day and position are confounded by design, so generalisation to a new measurement day
+        cannot be tested. The within-day permutation test controls for the day, but subtle session effects cannot be
+        ruled out.
+  \item \textbf{Three reference recordings.} The false-alarm estimates rest on three held-out reference halves, each
+        compared with the other half of the same recording. The detection models use default hyperparameters.
+  \item \textbf{Controlled masses on one beam.} The changes are added magnetic masses on one laboratory beam measured
+        on three days. The results do not automatically transfer to cracks, stiffness loss, other structures, or field
+        conditions with larger temperature and load variations.
+  \item \textbf{Mode quality.} Mode~1 is weakly excited and estimated per recording; modes 5 and 6 are noisier. The FE
+        model was used as published, without recalibration.
+\end{itemize}
+
+% =====================================================================================================
+\section{Conclusions}
+\label{sec:conclusion}
+Vibration measurements can detect and localise added masses of a few grams on the cantilever beam, provided the
+features describe the beam's modal properties relative to a reference from the same session. One-class detectors on such features separate 30 of 34 changed states from held-out halves of the
+reference recordings. Because only three reference recordings exist, the detections can conservatively be credited to
+the mass down to 1--10\,g, depending on the position. Modal features localise 85--91\,\% of the
+states with logistic regression and random forests, and a physics-informed curve classifier with two parameters per mode and position
+localises 97\,\% and generalises to mass values not seen in training. The generic signal statistics of our proposal
+fail at detection and reach at most 79\,\% localisation accuracy, partly because they encode the measurement session.
+Feature representation and reference normalisation matter far more than model complexity. Nonlinear models never
+significantly outperform logistic regression, and LDA works only once the shifts are represented in a way that makes
+its Gaussian assumption plausible. Finally, the data are not i.i.d.\ at the window level: grouped evaluation is
+essential, and performance is limited by the number of distinct structural states rather than by the amount of
+signal recorded per state.
+
+\bibliographystyle{plainnat}
+\setlength{\bibsep}{3pt}
+\bibliography{refs}
+
+% =====================================================================================================
+\clearpage
+\appendix
+\section{Validation of the FDD features}
+\label{app:fdd}
+\tabref{tab:fddval} compares the FDD frequencies with those published by the dataset authors for the same states, and
+the FDD mode shapes with the FE mode shapes. The shift correlation and RMSE compare FDD shifts relative to the
+same-day reference with the published shifts. The RMSE mainly reflects the different reference values of the day-3
+states: the published reference values paired with the day-3 states (33.75/63.55\,Hz for modes 3/4) match the
+\emph{day-1} reference recording (33.77/63.59\,Hz by FDD), not the day-3 reference recording (33.92/63.84\,Hz). In the
+published shifts the day-3 states are therefore offset to the right of the diagonal in \figref{fig:fddval}.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Validation of the FDD modal features (34 mass states, window means).}
+  \label{tab:fddval}
+  \input{tables/tab_fddval}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_fdd_validation}
+  \caption{Per-state frequency shift: FDD relative to the same-day reference (this work) vs.\ the published shifts.
+  Day-3 states lie slightly off the diagonal because the published shifts pair them with the day-1 reference.}
+  \label{fig:fddval}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_mode_shapes}
+  \caption{Mode shapes at the four sensors (A1--A4): FDD (mean over the reference windows) and FE model.}
+  \label{fig:modeshapes}
+\end{figure}
+
+\FloatBarrier
+\section{Additional results}
+\label{app:extra}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_rf_importance}
+  \caption{Random-forest feature importance (fitted on all 34 states, for interpretation only; impurity importance
+  describes association, not causation). Mode-shape changes and the shifts of modes 1 and 4 dominate for the FDD
+  features; signal means (accelerometer offsets) dominate for the generic features.}
+  \label{fig:importance}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig_window_length}
+  \caption{Window length: (a) localisation accuracy (fixed settings for RF) and (b) per-window precision of the
+  frequency shifts.}
+  \label{fig:window}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Session offsets after same-day referencing (in \% of the frequency), estimated with Eq.~\eqref{eq:drift}
+  from all 34 states. They are approximate, because days 1 and 2 contain no small masses.}
+  \label{tab:offsets}
+  \input{tables/tab_offsets}
+\end{table}
+
+\FloatBarrier
+\section{Implementation}
+\label{app:impl}
+All code is written in Python with scikit-learn 1.5, SciPy 1.13, NumPy 1.26, pandas 2.2 and Matplotlib 3.9. The full
+pipeline runs in about one hour on eight CPU cores. Every number in this report comes from the result tables of the
+pipeline, and the tables in this document are generated from them by a script rather than typed by hand. The FE model
+is a port of the authors' \texttt{MassChanges.m}, with the same element matrices, boundary conditions, point masses and
+objective function. We could not run the original MATLAB code (it requires the EngiO framework), so the port was
+checked against the measured reference frequencies rather than against MATLAB output.
+
+\end{document}

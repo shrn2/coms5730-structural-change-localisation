@@ -1,0 +1,11 @@
+features,model,day_accuracy
+time (proposal),logistic,1.0
+time (proposal),random_forest,1.0
+spectral (proposal),logistic,0.9705882352941176
+spectral (proposal),random_forest,0.9117647058823529
+generic (proposal),logistic,1.0
+generic (proposal),random_forest,1.0
+FDD absolute,logistic,0.8823529411764706
+FDD absolute,random_forest,0.8235294117647058
+FDD relative,logistic,0.8529411764705882
+FDD relative,random_forest,0.8823529411764706

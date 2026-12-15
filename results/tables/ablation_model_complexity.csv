@@ -1,0 +1,41 @@
+features,model,param,value,loso_accuracy,train_accuracy
+generic (proposal),logistic,C,0.001,0.6176470588235294,0.8235294117647058
+generic (proposal),logistic,C,0.01,0.6176470588235294,0.9117647058823529
+generic (proposal),logistic,C,0.1,0.7058823529411765,1.0
+generic (proposal),logistic,C,1,0.6470588235294118,1.0
+generic (proposal),logistic,C,10,0.7058823529411765,1.0
+generic (proposal),logistic,C,100,0.7647058823529411,1.0
+generic (proposal),logistic,C,1000,0.6764705882352942,1.0
+generic (proposal),random_forest,max_depth,1,0.5294117647058824,0.7058823529411765
+generic (proposal),random_forest,max_depth,2,0.6764705882352942,0.8235294117647058
+generic (proposal),random_forest,max_depth,3,0.6176470588235294,0.8529411764705882
+generic (proposal),random_forest,max_depth,4,0.5588235294117647,0.9117647058823529
+generic (proposal),random_forest,max_depth,6,0.5882352941176471,0.9411764705882353
+generic (proposal),random_forest,max_depth,8,0.5588235294117647,1.0
+generic (proposal),random_forest,max_depth,None,0.5882352941176471,1.0
+generic (proposal),gradient_boosting,max_iter,5,0.6764705882352942,0.9411764705882353
+generic (proposal),gradient_boosting,max_iter,10,0.7058823529411765,0.9705882352941176
+generic (proposal),gradient_boosting,max_iter,25,0.7058823529411765,1.0
+generic (proposal),gradient_boosting,max_iter,50,0.7058823529411765,1.0
+generic (proposal),gradient_boosting,max_iter,100,0.7058823529411765,1.0
+generic (proposal),gradient_boosting,max_iter,200,0.7058823529411765,1.0
+FDD relative + drift,logistic,C,0.001,0.7352941176470589,0.7647058823529411
+FDD relative + drift,logistic,C,0.01,0.7352941176470589,0.8529411764705882
+FDD relative + drift,logistic,C,0.1,0.7352941176470589,0.9705882352941176
+FDD relative + drift,logistic,C,1,0.7941176470588235,1.0
+FDD relative + drift,logistic,C,10,0.8529411764705882,1.0
+FDD relative + drift,logistic,C,100,0.8529411764705882,1.0
+FDD relative + drift,logistic,C,1000,0.8235294117647058,1.0
+FDD relative + drift,random_forest,max_depth,1,0.8529411764705882,0.9411764705882353
+FDD relative + drift,random_forest,max_depth,2,0.8823529411764706,1.0
+FDD relative + drift,random_forest,max_depth,3,0.8529411764705882,1.0
+FDD relative + drift,random_forest,max_depth,4,0.8235294117647058,1.0
+FDD relative + drift,random_forest,max_depth,6,0.8235294117647058,1.0
+FDD relative + drift,random_forest,max_depth,8,0.8235294117647058,1.0
+FDD relative + drift,random_forest,max_depth,None,0.8235294117647058,1.0
+FDD relative + drift,gradient_boosting,max_iter,5,0.8235294117647058,1.0
+FDD relative + drift,gradient_boosting,max_iter,10,0.8235294117647058,1.0
+FDD relative + drift,gradient_boosting,max_iter,25,0.7941176470588235,1.0
+FDD relative + drift,gradient_boosting,max_iter,50,0.7647058823529411,1.0
+FDD relative + drift,gradient_boosting,max_iter,100,0.7352941176470589,1.0
+FDD relative + drift,gradient_boosting,max_iter,200,0.7647058823529411,1.0

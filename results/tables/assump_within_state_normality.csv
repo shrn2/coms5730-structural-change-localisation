@@ -1,0 +1,8 @@
+family,sample,n_tests,frac_p_below_0.05,frac_p_below_0.001
+FDD frequency shifts (modes 2-6),34 mass states,170,0.15294117647058825,0.047058823529411764
+FDD damping changes,34 mass states,170,0.2647058823529412,0.047058823529411764
+FDD MAC values,34 mass states,170,0.49411764705882355,0.21764705882352942
+FDD mode-shape changes,34 mass states,680,0.12352941176470589,0.025
+time-domain + cross-sensor (proposal),34 mass states,1394,0.3651362984218077,0.22381635581061693
+spectral (proposal),34 mass states,1898,0.5795574288724974,0.44415173867228663
+FDD frequencies (modes 2-6),3 reference recordings,15,0.3333333333333333,0.06666666666666667
